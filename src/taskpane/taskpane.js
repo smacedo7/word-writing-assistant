@@ -18,7 +18,11 @@ export async function run() {
     /**
      * Insert your Word code here
      */
-
+    const selectedRange = context.document.getSelection();  // obter o range da selecao
+    range.load("text"); // carregar o texto do range
+    await context.sync(); // sincronizar o contexto para obter o texto carregado
+    
+    console.log("Texto selecionado: " + selectedRange.text); // exibir o texto selecionado no console
     // insert a paragraph at the end of the document.
     const paragraph = context.document.body.insertParagraph("Hello World", Word.InsertLocation.end);
 
