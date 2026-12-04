@@ -26,11 +26,9 @@ export async function run() {
     document.getElementById("item-subject").textContent = selectedRange.text; // exibir o texto selecionado no console
     // encontra um espaco que ja existe no painel do word e o text content insere o texto ali 
 
-    // insert a paragraph at the end of the document.
-    const paragraph = context.document.body.insertParagraph("Hello World", Word.InsertLocation.end);
-
-    // change the paragraph color to blue.
-    paragraph.font.color = "blue";
+    if (!selectedRange.text.trim()) {  // .trim() remove os espaços em branco do inicio e do fim da string, se o texto selecionado for vazio ou apenas espaços em branco, exibe a mensagem "Nenhum texto selecionado."
+      document.getElementById("item-subject").textContent = "Nenhum texto selecionado.";
+    }
 
     await context.sync();
   });
