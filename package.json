@@ -26,11 +26,13 @@
     "watch": "webpack --mode development --watch",
     "api": "node server/index.js",
     "api:test": "node --test server/*.test.js",
-    "test": "node --test server/*.test.js test/*.test.js"
+    "test": "node --test server/*.test.js test/*.test.js",
+    "llm:smoke": "node server/smoke.js"
   },
   "dependencies": {
     "core-js": "^3.36.0",
     "express": "^5.3.0",
+    "openai": "^7.71.0",
     "regenerator-runtime": "^0.14.1"
   },
   "devDependencies": {

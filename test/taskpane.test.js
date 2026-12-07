@@ -7,7 +7,7 @@ const vm = require("node:vm");
 
 const source = readFileSync(path.join(__dirname, "../src/taskpane/taskpane.js"), "utf8");
 
-function setup({ text = "uma caza", corrected = "uma casa", pictures = [], fetch } = {}) {
+function setup({ text = "uma caza", suggestion = "uma casa", pictures = [], fetch } = {}) {
   const elements = {};
   const getElementById = (id) =>
     (elements[id] ||= {
@@ -16,7 +16,6 @@ function setup({ text = "uma caza", corrected = "uma casa", pictures = [], fetch
       textContent: "",
       value: "",
       dataset: {},
-      replaceChildren() {},
     });
   const word = { inserted: [], tracked: 0 };
   const range = {
@@ -41,12 +40,16 @@ function setup({ text = "uma caza", corrected = "uma casa", pictures = [], fetch
     fetch:
       fetch ||
       (async (_url, { body }) =>
-        Response.json({ original: JSON.parse(body).text, corrected, matches: [] })),
+        Response.json({
+          original: JSON.parse(body).text,
+          suggestion,
+          changed: suggestion !== null,
+        })),
     AbortController,
     setTimeout,
     clearTimeout,
   });
-  return { get: getElementById, range, word };
+  return { get: getElementById, range, word, context };
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -70,14 +73,16 @@ test("aplica a sugestão editada pelo usuário", async () => {
   assert.deepEqual(word.inserted, ["uma casinha"]);
 });
 
-test("sugestão idêntica ao original não pode ser aplicada", async () => {
-  const { get } = setup({ corrected: "uma caza" });
+test("sem correção, informa o usuário e libera o trecho", async () => {
+  const { get, word } = setup({ suggestion: null });
   await get("correct").onclick();
-  assert.equal(get("apply").disabled, true);
+  await settle();
+  assert.match(get("status").textContent, /Nenhuma correção/);
+  assert.equal(word.tracked, 0);
 });
 
 test("parágrafos do Word não contam como mudança", async () => {
-  const { get } = setup({ text: "um\rdois", corrected: "um\ndois" });
+  const { get } = setup({ text: "um\rdois", suggestion: "um\ndois" });
   await get("correct").onclick();
   assert.equal(get("apply").disabled, true);
 });
@@ -102,6 +107,24 @@ test("descartar e cancelar não alteram o documento", async () => {
   await settle();
   assert.match(cancelled.get("status").textContent, /cancelada/);
   assert.equal(cancelled.word.tracked, 0);
+});
+
+test("mudar a seleção não faz a sugestão atingir outro trecho", async () => {
+  const { get, word, context } = setup();
+  await get("correct").onclick();
+  context.document.getSelection = () => ({
+    insertText: () => assert.fail("não pode alterar a nova seleção"),
+  });
+  await get("apply").onclick();
+  assert.deepEqual(word.inserted, ["uma casa"]);
+});
+
+test("falha de rede é tratada na interface", async () => {
+  const { get, word } = setup({ fetch: () => Promise.reject(new TypeError("offline")) });
+  await get("correct").onclick();
+  await settle();
+  assert.match(get("status").textContent, /Não foi possível obter uma sugestão/);
+  assert.equal(word.tracked, 0);
 });
 
 test("recusa aplicar se o trecho original foi alterado", async () => {

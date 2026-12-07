@@ -1,7 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { app } = require("./index");
-const { buildSuggestion } = require("./languagetool");
 
 async function withServer(callback) {
   const server = app.listen(0, "127.0.0.1");
@@ -9,17 +8,10 @@ async function withServer(callback) {
     await new Promise((resolve) => server.once("listening", resolve));
     return await callback(`http://127.0.0.1:${server.address().port}`);
   } finally {
-    delete app.locals.fetch;
+    delete app.locals.llmClient;
     await new Promise((resolve) => server.close(resolve));
   }
 }
-
-const match = (offset, length, ...values) => ({
-  offset,
-  length,
-  message: "teste",
-  replacements: values.map((value) => ({ value })),
-});
 
 const post = (url, body) =>
   fetch(`${url}/correct`, {
@@ -28,37 +20,18 @@ const post = (url, body) =>
     body,
   });
 
-test("aplica a primeira alternativa mesmo quando o tamanho muda", () => {
-  const { corrected } = buildSuggestion("Nos vai a escola.", [
-    match(8, 1, "à"),
-    match(0, 7, "Nós vamos", "Nós iremos"),
-  ]);
-  assert.equal(corrected, "Nós vamos à escola.");
-});
-
-test("não aplica sugestões sobrepostas, vazias ou fora do texto", () => {
-  const { corrected, matches } = buildSuggestion("abcdef", [
-    match(0, 3, "X"),
-    match(2, 2, "Y"),
-    match(4, 1),
-    match(5, 10, "Z"),
-  ]);
-  assert.equal(corrected, "abcdef");
-  assert.deepEqual(
-    matches.map((item) => item.status),
-    ["conflict", "conflict", "no_replacement"]
-  );
-});
-
-test("índices continuam corretos depois de emoji", () => {
-  assert.equal(buildSuggestion("😀 caza", [match(3, 4, "casa")]).corrected, "😀 casa");
+// Cliente falso da OpenAI: devolve sempre o mesmo texto "corrigido".
+const fakeClient = (corrected) => ({
+  responses: {
+    create: async () => ({ status: "completed", output_text: JSON.stringify({ corrected }) }),
+  },
 });
 
 test("GET / responde", () =>
   withServer(async (url) => {
     const response = await fetch(url);
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).mode, "languagetool");
+    assert.equal((await response.json()).mode, "llm");
   }));
 
 test("POST /correct valida a entrada", () =>
@@ -69,38 +42,38 @@ test("POST /correct valida a entrada", () =>
     assert.equal((await post(url, "{")).status, 400);
   }));
 
-test("POST /correct envia o formulário e interpreta a resposta", () =>
+test("POST /correct devolve a sugestão", () =>
   withServer(async (url) => {
-    app.locals.fetch = async (_url, options) => {
-      assert.equal(options.method, "POST");
-      assert.equal(options.body.get("language"), "pt-BR");
-      assert.equal(options.body.get("text"), "uma caza");
-      return Response.json({ matches: [match(4, 4, "casa")] });
-    };
-    const response = await post(url, JSON.stringify({ text: "uma caza" }));
+    app.locals.llmClient = fakeClient("Meu nome é Samuel.");
+    const response = await post(url, JSON.stringify({ text: "Meul nome é samuel." }));
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("access-control-allow-origin"), "https://localhost:3000");
-    const data = await response.json();
-    assert.equal(data.corrected, "uma casa");
-    assert.equal(data.matches[0].status, "applied");
+    assert.deepEqual(await response.json(), {
+      original: "Meul nome é samuel.",
+      suggestion: "Meu nome é Samuel.",
+      changed: true,
+    });
   }));
 
-test("falhas do LanguageTool viram erros HTTP legíveis", () =>
+test("POST /correct não devolve sugestão idêntica", () =>
   withServer(async (url) => {
-    const cases = [
-      [async () => new Response("", { status: 429 }), 429],
-      [async () => new Response("", { status: 500 }), 502],
-      [async () => new Response("não é json"), 502],
-      [async () => Response.json({}), 502],
-      [() => Promise.reject(new TypeError("sem rede")), 502],
-      [() => Promise.reject(new DOMException("lento", "TimeoutError")), 504],
-    ];
-    for (const [fakeFetch, status] of cases) {
-      app.locals.fetch = fakeFetch;
-      const response = await post(url, JSON.stringify({ text: "texto" }));
-      assert.equal(response.status, status);
-      assert.ok((await response.json()).error);
-    }
+    app.locals.llmClient = fakeClient("Meu nome é Samuel.");
+    const response = await post(url, JSON.stringify({ text: "Meu nome é Samuel." }));
+    assert.deepEqual(await response.json(), {
+      original: "Meu nome é Samuel.",
+      suggestion: null,
+      changed: false,
+    });
+  }));
+
+test("falha do serviço vira erro HTTP e o servidor continua de pé", (t) =>
+  withServer(async (url) => {
+    t.mock.method(console, "error", () => {});
+    app.locals.llmClient = { responses: { create: () => Promise.reject(new Error("falhou")) } };
+    const response = await post(url, JSON.stringify({ text: "texto" }));
+    assert.equal(response.status, 502);
+    assert.ok((await response.json()).error);
+    assert.equal((await fetch(url)).status, 200);
   }));
 
 test("preflight CORS", () =>
