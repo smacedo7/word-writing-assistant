@@ -1,10 +1,10 @@
 # Word Writing Assistant
 
-Suplemento de estudo para o Word: você seleciona um trecho, recebe uma sugestão de correção do
-[LanguageTool](https://languagetool.org), revisa no painel lateral e decide se aplica.
+Suplemento de estudo para o Word: você seleciona um trecho, recebe uma sugestão de correção feita por
+uma LLM (OpenAI), revisa no painel lateral e decide se aplica.
 
-> **Privacidade:** o texto selecionado é enviado à API pública do LanguageTool. Use apenas textos
-> fictícios. Nunca envie documentos reais, institucionais ou sigilosos.
+> **Privacidade:** o texto selecionado é enviado à OpenAI. Use apenas textos fictícios. Nunca envie
+> documentos reais, institucionais ou sigilosos.
 
 ## Como funciona
 
@@ -14,22 +14,30 @@ Word (documento)
 Painel lateral          https://localhost:3000   src/taskpane/
    ↕ POST /correct (JSON)
 API Express             https://localhost:3001   server/index.js
-   ↕ POST /v2/check (x-www-form-urlencoded)
-LanguageTool                                     server/languagetool.js
+   ↕ Responses API (SDK oficial, chave no .env)  server/llm.js
+OpenAI
 ```
 
 ### Do clique à sugestão
 
 1. O painel lê a seleção com `context.document.getSelection()` e chama `range.track()`. Um trecho
    rastreado continua apontando para o mesmo lugar do documento depois que o `Word.run` termina.
-2. O texto vai para `POST /correct`. O servidor o repassa ao LanguageTool com `language=pt-BR`.
-3. O LanguageTool devolve `matches`, cada um com `offset` (posição), `length` (tamanho) e
-   `replacements` (alternativas).
-4. `buildSuggestion` usa a primeira alternativa de cada ocorrência, **de trás para frente**, para
-   que uma troca não desloque os índices das anteriores. Cada ocorrência recebe um `status`:
-   - `applied`: incluída na sugestão;
-   - `conflict`: sobrepõe outra, então nenhuma das duas é aplicada;
-   - `no_replacement`: o LanguageTool apontou o problema sem oferecer alternativa.
+2. O texto vai para `POST /correct`.
+3. `correctText` chama o modelo (`gpt-6-luna` por padrão) com:
+   - `instructions`: as regras de revisão, separadas do texto do usuário;
+   - `input`: somente o texto selecionado;
+   - `text.format`: um JSON Schema estrito, `{ "corrected": string }`, para não vir explicação;
+   - `store: false`: a resposta não fica armazenada para consulta posterior.
+4. `validateSuggestion` não confia na saída: recoloca os espaços das pontas, e descarta respostas
+   vazias, com outra quantidade de linhas ou que alterem mais de 40% do texto (mínimo de 15
+   caracteres).
+5. A API responde:
+
+```json
+{ "original": "Meul nome é samuel.", "suggestion": "Meu nome é Samuel.", "changed": true }
+```
+
+Sem nada a corrigir, `suggestion` é `null` e `changed` é `false`.
 
 ### Da sugestão ao documento
 
@@ -49,7 +57,19 @@ Na primeira vez, na raiz do projeto:
 ```bash
 npm install
 npx office-addin-dev-certs install   # cria e confia no certificado HTTPS local
+cp -n .env.example .env              # -n não sobrescreve um .env existente
 ```
+
+É preciso Node 22 ou mais novo. Crie uma chave em <https://platform.openai.com/api-keys> (a API é
+paga e exige créditos) e escreva-a no `.env`:
+
+```bash
+OPENAI_API_KEY=sua-chave-aqui
+```
+
+O `.env` é ignorado pelo Git. Nunca coloque a chave no `.env.example`, no frontend ou no manifesto.
+Para usar outro modelo, defina `OPENAI_MODEL`; ele precisa aceitar saída estruturada e
+`reasoning.effort`.
 
 Depois, em dois terminais:
 
@@ -61,7 +81,14 @@ npm run api          # terminal 1: API em https://localhost:3001
 npm run dev-server   # terminal 2: painel em https://localhost:3000
 ```
 
-A API não recarrega sozinha: depois de editar `server/`, pare com `Ctrl+C` e inicie de novo.
+A API não recarrega sozinha: depois de editar `server/` ou o `.env`, pare e inicie de novo.
+
+Para encerrar, use `Ctrl+C` em cada terminal. Se uma porta continuar ocupada:
+
+```bash
+lsof -nP -iTCP:3000 -iTCP:3001 -sTCP:LISTEN   # mostra o PID
+kill PID
+```
 
 ## Testar a API pelo terminal
 
@@ -72,16 +99,19 @@ curl --cacert ~/.office-addin-dev-certs/ca.crt https://localhost:3001/
 ```bash
 curl --cacert ~/.office-addin-dev-certs/ca.crt https://localhost:3001/correct \
   -H "Content-Type: application/json" \
-  -d '{"text":"A menina estava muinto feliz ."}'
+  -d '{"text":"Os documento foi analisado ontem."}'
 ```
 
-| Status | Significado                                      |
-| ------ | ------------------------------------------------ |
-| 200    | Análise concluída                                |
-| 400    | Texto ausente, vazio, grande demais ou JSON ruim |
-| 429    | Limite do LanguageTool atingido                  |
-| 502    | LanguageTool indisponível ou resposta inesperada |
-| 504    | LanguageTool demorou demais                      |
+`GET /` mostra `"apiKeyConfigured": true` quando a chave foi lida (não garante que ela seja válida).
+
+| Status | Significado                                            |
+| ------ | ------------------------------------------------------ |
+| 200    | Análise concluída                                      |
+| 400    | Texto ausente, vazio, grande demais ou JSON inválido   |
+| 429    | Limite de uso da OpenAI atingido                       |
+| 502    | Falha da OpenAI, chave recusada ou sugestão descartada |
+| 503    | Chave não configurada ou conta sem créditos            |
+| 504    | O modelo demorou mais de 30 segundos                   |
 
 ## Testar no Word Online
 
@@ -94,33 +124,34 @@ curl --cacert ~/.office-addin-dev-certs/ca.crt https://localhost:3001/correct \
 5. Clique em **Show Task Pane** na guia Página Inicial.
 
 O manifesto fica guardado no armazenamento do navegador: se limpar os dados ou trocar de navegador,
-carregue de novo. Se o navegador pedir permissão para acessar a rede local, permita.
+carregue de novo. Para encerrar o teste, feche o painel e pare os dois processos. Se o navegador pedir permissão para acessar a rede local, permita.
 
 ### Roteiro de verificação
 
-| Faça                                                    | Esperado                               |
-| ------------------------------------------------------- | -------------------------------------- |
-| Clicar em Corrigir sem selecionar nada                  | Pede para selecionar um texto          |
-| Corrigir uma frase com erro                             | Sugestão aparece; documento não muda   |
-| Editar a sugestão e aplicar                             | O texto editado entra no documento     |
-| Clicar em outro lugar e aplicar                         | Só o trecho original muda              |
-| Alterar o trecho original e aplicar                     | Operação recusada                      |
-| Descartar                                               | Documento não muda                     |
-| Parar a API e corrigir                                  | Mensagem de erro legível               |
-| Corrigir duas frases iguais, uma de cada vez            | Só a que foi selecionada muda          |
-| Corrigir trecho com uma palavra em negrito              | Observar o que acontece à formatação   |
-| Corrigir dois parágrafos                                | Conferir quebras e estilos             |
+| Faça                                         | Esperado                             |
+| -------------------------------------------- | ------------------------------------ |
+| Clicar em Corrigir sem selecionar nada       | Pede para selecionar um texto        |
+| Corrigir uma frase com erro                  | Sugestão aparece; documento não muda |
+| Editar a sugestão e aplicar                  | O texto editado entra no documento   |
+| Clicar em outro lugar e aplicar              | Só o trecho original muda            |
+| Alterar o trecho original e aplicar          | Operação recusada                    |
+| Descartar                                    | Documento não muda                   |
+| Parar a API e corrigir                       | Mensagem de erro legível             |
+| Corrigir duas frases iguais, uma de cada vez | Só a que foi selecionada muda        |
+| Corrigir trecho com uma palavra em negrito   | Observar o que acontece à formatação |
+| Corrigir dois parágrafos                     | Conferir quebras e estilos           |
 
 ## Testes automatizados e build
 
 ```bash
-npm test         # API (com LanguageTool simulado) e painel (com Word simulado)
+npm test         # API (com OpenAI simulada) e painel (com Word simulado)
+npm run llm:smoke # três frases fictícias no modelo real (usa a chave e créditos)
 npm run lint
 npm run build
 npm run validate # valida o manifesto
 ```
 
-Os testes não abrem o Word de verdade; o roteiro acima continua necessário.
+`npm test` não usa a rede nem a chave, e não abre o Word de verdade; o roteiro acima continua necessário.
 
 ## Limitações conhecidas
 
@@ -128,13 +159,15 @@ Os testes não abrem o Word de verdade; o roteiro acima continua necessário.
   comentários dentro dele podem ser perdidos ou espalhados. Prefira trechos curtos e use desfazer se
   precisar. Imagens em linha bloqueiam a aplicação.
 - **Parágrafos, listas e tabelas:** selecionar vários pode alterar estilos ou a estrutura.
-- **Qualidade:** o LanguageTool deixa passar erros e às vezes sugere a palavra errada. Ao selecionar
-  o meio de uma frase, ele pode sugerir maiúscula inicial. Revise sempre.
-- **Limites gratuitos:** 20 requisições e 75 KB por minuto, 20 KB por requisição, e sugestões para
-  no máximo 30 palavras com erro ortográfico. O painel aceita até 10.000 caracteres. Veja as
-  [condições de uso](https://dev.languagetool.org/public-http-api.html), que proíbem requisições
-  automatizadas.
+- **Qualidade:** a LLM pode errar, mudar o estilo ou "corrigir" algo certo, e respostas podem variar
+  entre chamadas. A validação barra mudanças grandes, mas não uma troca pequena de sentido, como um
+  "não" removido. Revise sempre.
+- **Falsos descartes:** textos informais com muitas abreviações podem passar do limite de 40%.
+- **Custo e privacidade:** cada análise é cobrada. Segundo a OpenAI, dados da API não são usados para
+  treinamento por padrão, mas podem ficar até 30 dias em registros de monitoramento de abuso.
+- **API local sem autenticação:** só escuta em `localhost`; não a exponha na rede.
+- **Tamanho:** até 10.000 caracteres; trechos longos podem estourar o tempo limite.
 - **Somente desenvolvimento:** os endereços são `localhost`; publicar exige hospedagem HTTPS e
   ajustes no manifesto, no CORS e na URL da API.
 - **Próxima melhoria possível:** substituir só as palavras alteradas, para preservar a formatação, e
-  permitir aceitar ou rejeitar cada ocorrência.
+  destacar no painel o que mudou.
