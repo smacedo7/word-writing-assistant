@@ -25,7 +25,8 @@
     "validate": "office-addin-manifest validate manifest.xml",
     "watch": "webpack --mode development --watch",
     "api": "node server/index.js",
-    "api:test": "node --test server/*.test.js"
+    "api:test": "node --test server/*.test.js",
+    "test": "node --test server/*.test.js test/*.test.js"
   },
   "dependencies": {
     "core-js": "^3.36.0",
