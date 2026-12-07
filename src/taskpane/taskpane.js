@@ -1,4 +1,4 @@
-/* global document, Office, Word, fetch, window */
+/* global document, Office, Word, fetch */
 
 const API_URL = "https://localhost:3001/correct";
 let pending = null;
@@ -69,7 +69,6 @@ async function run() {
 async function applySuggestion() {
   if (!pending || busy) return;
   const { original, corrected } = pending;
-  if (!window.confirm(`Aplicar esta sugestão ao texto selecionado?\n\n${corrected}`)) return;
   busy = true;
   element("apply").disabled = true;
   element("correct").disabled = true;
