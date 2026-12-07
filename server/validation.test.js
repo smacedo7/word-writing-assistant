@@ -63,3 +63,43 @@ test("em texto longo, tolera correções espalhadas mas não um parágrafo a mai
 test("uma troca de palavra que inverte o sentido NÃO é detectada", () => {
   assert.deepEqual(findWarnings("O relatório foi aprovado.", "O relatório foi rejeitado."), []);
 });
+
+test("alerta mudanças em valores, porcentagens, datas e outros números", () => {
+  const cases = [
+    ["O valor é R$ 10.000.", "O valor é R$ 100.000."],
+    ["A taxa é 5%.", "A taxa é 50%."],
+    ["Entrega em 10/12/2026.", "Entrega em 11/12/2026."],
+    ["São 1,5 metro.", "São 15 metros."],
+    ["Pagou 10,000 reais.", "Pagou 10.000 reais."],
+    ["Custa R$ 10,00.", "Custa US$ 10,00."],
+    ["Foram 10 mil itens.", "Foram 10 milhões itens."],
+    ["O saldo é -R$ 500.", "O saldo é R$ 500."],
+    ["De 10 a 20 dias.", "De 20 a 10 dias."],
+    ["Há 2 vagas.", "Há vagas."],
+    ["Há vagas.", "Há 2 vagas."],
+  ];
+  for (const [original, suggestion] of cases) {
+    assert.match(findWarnings(original, suggestion).join(" "), /número ou valor/, original);
+  }
+});
+
+test("não alerta quando só a escrita ao redor do número muda", () => {
+  const cases = [
+    ["o valor e R$10.000", "O valor é R$ 10.000."],
+    ["Sao 10000 pessoa.", "São 10.000 pessoas."],
+    ["a taxa e 5 % ao mes", "A taxa é 5% ao mês."],
+    ["Foram 2 milhão de reais.", "Foram 2 milhões de reais."],
+    ["Em 2026,o prazo muda.", "Em 2026, o prazo muda."],
+  ];
+  for (const [original, suggestion] of cases) {
+    assert.deepEqual(findWarnings(original, suggestion), [], original);
+  }
+});
+
+test("negação removida continua suspeita", () => {
+  assert.match(findWarnings("Eu não concordo.", "Eu concordo.").join(" "), /negação/);
+});
+
+test("número por extenso trocado NÃO é detectado", () => {
+  assert.deepEqual(findWarnings("Chegaram duas caixas.", "Chegaram doze caixas."), []);
+});

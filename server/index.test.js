@@ -80,6 +80,33 @@ test("falha do serviço vira erro HTTP e o servidor continua de pé", (t) =>
     assert.equal((await fetch(url)).status, 200);
   }));
 
+test("sem chave, a rota responde 503 com instrução clara", () =>
+  withServer(async (url) => {
+    const saved = process.env.OPENAI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    try {
+      const response = await post(url, JSON.stringify({ text: "texto" }));
+      assert.equal(response.status, 503);
+      assert.match((await response.json()).error, /OPENAI_API_KEY no \.env/);
+    } finally {
+      if (saved !== undefined) process.env.OPENAI_API_KEY = saved;
+    }
+  }));
+
+test("falha do provedor não registra a chave nem o texto", (t) =>
+  withServer(async (url) => {
+    const log = t.mock.method(console, "error", () => {});
+    const failure = new Error("chave sk-ficticia-123 recusada para o texto segredo");
+    app.locals.llmClient = { responses: { create: () => Promise.reject(failure) } };
+    const response = await post(url, JSON.stringify({ text: "texto segredo" }));
+    const everything = JSON.stringify([
+      log.mock.calls.map((c) => c.arguments),
+      await response.json(),
+    ]);
+    assert.equal(response.status, 502);
+    assert.doesNotMatch(everything, /sk-ficticia|segredo/);
+  }));
+
 test("preflight CORS", () =>
   withServer(async (url) => {
     const response = await fetch(`${url}/correct`, { method: "OPTIONS" });

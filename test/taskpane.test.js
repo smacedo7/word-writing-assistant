@@ -223,3 +223,36 @@ test("sugestão suspeita é exibida, mas exige confirmação para aplicar", asyn
   await get("apply").onclick();
   assert.deepEqual(word.inserted, ["uma casa"]);
 });
+
+test("aplica duas correções em sequência, sem deixar trechos rastreados", async () => {
+  const { get, range, word } = setup();
+  await get("correct").onclick();
+  await get("apply").onclick();
+  await settle();
+
+  range.text = "outra caza";
+  await get("correct").onclick();
+  assert.equal(word.tracked, 1);
+  await get("apply").onclick();
+  await settle();
+  assert.equal(word.inserted.length, 2);
+  assert.equal(word.tracked, 0);
+});
+
+test("o alerta de uma sugestão não passa para a seguinte", async () => {
+  const warnings = ["Uma negação foi adicionada ou removida."];
+  const { get } = setup({ warnings });
+  await get("correct").onclick();
+  get("confirm-risk").checked = true;
+  get("confirm-risk").onchange();
+
+  await get("correct").onclick(); // nova análise exige nova confirmação
+  assert.equal(get("confirm-risk").checked, false);
+  assert.equal(get("apply").disabled, true);
+
+  warnings.length = 0;
+  await get("correct").onclick();
+  assert.equal(get("warning").hidden, true);
+  assert.equal(get("confirm-row").hidden, true);
+  assert.equal(get("apply").disabled, false);
+});
