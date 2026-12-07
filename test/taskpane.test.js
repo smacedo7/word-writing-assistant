@@ -256,3 +256,16 @@ test("o alerta de uma sugestão não passa para a seguinte", async () => {
   assert.equal(get("confirm-row").hidden, true);
   assert.equal(get("apply").disabled, false);
 });
+
+test("cancelar durante a leitura da resposta conta como cancelamento", async () => {
+  const { get, word } = setup({
+    fetch: async () => ({
+      ok: true,
+      json: () => Promise.reject(new DOMException("cancelado", "AbortError")),
+    }),
+  });
+  await get("correct").onclick();
+  await settle();
+  assert.match(get("status").textContent, /cancelada/);
+  assert.equal(word.tracked, 0);
+});

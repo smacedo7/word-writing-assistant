@@ -144,7 +144,11 @@ async function requestCorrection(text) {
       if (error.name === "AbortError") throw error;
       throw new Error("A API local não respondeu. Verifique se ela está rodando em HTTPS.");
     }
-    const data = await response.json().catch(() => ({}));
+    // Um corpo que não é JSON vira {}, mas o cancelamento precisa continuar sendo cancelamento.
+    const data = await response.json().catch((error) => {
+      if (error.name === "AbortError") throw error;
+      return {};
+    });
     if (!response.ok) throw new Error(data.error || `Erro HTTP ${response.status}`);
     const complete = typeof data.suggestion === "string" && Array.isArray(data.warnings);
     if (data.original !== text || (data.changed && !complete)) {
