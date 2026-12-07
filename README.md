@@ -28,24 +28,37 @@ OpenAI
    - `input`: somente o texto selecionado;
    - `text.format`: um JSON Schema estrito, `{ "corrected": string }`, para não vir explicação;
    - `store: false`: a resposta não fica armazenada para consulta posterior.
-4. `validateSuggestion` não confia na saída: recoloca os espaços das pontas e descarta respostas
-   vazias, com outra quantidade de linhas ou suspeitas (veja abaixo).
+4. `validateSuggestion` não confia na saída: recoloca os espaços das pontas, rejeita respostas vazias
+   e anota alertas para as suspeitas (veja abaixo).
 5. A API responde:
 
 ```json
-{ "original": "Meul nome é samuel.", "suggestion": "Meu nome é Samuel.", "changed": true }
+{
+  "original": "A taxa é 5%.",
+  "suggestion": "A taxa é 50%.",
+  "changed": true,
+  "suspicious": true,
+  "warnings": ["Um número ou valor mudou: “5%” → “50%”."]
+}
 ```
 
 Sem nada a corrigir, `suggestion` é `null` e `changed` é `false`.
 
 ### Validação da sugestão (`server/validation.js`)
 
-Antes de comparar, os dois textos perdem maiúsculas, acentos e pontuação; assim, essas correções não
-pesam. A sugestão é descartada se:
+Uma sugestão suspeita **não é descartada**: o painel a mostra com um alerta e os motivos, e só libera
+**Aplicar sugestão** depois que você marca a confirmação. Editar a sugestão desmarca a confirmação.
 
-- mudar o número de negações (`não`, `nem`, `nunca`, `nenhum` etc.);
-- crescer ou encolher demais;
-- exigir edições demais (distância de Levenshtein, em caracteres).
+Ela é suspeita quando:
+
+- um número muda, some, aparece ou troca de lugar. São comparados sinal, moeda, `%`, "mil/milhão",
+  decimais, datas e horas; só espaços, ponto de milhar e singular/plural da escala são ignorados;
+- muda o número de negações (`não`, `nem`, `nunca`, `nenhum` etc.);
+- mudam as quebras de linha;
+- o texto cresce ou encolhe demais, ou exige edições demais (distância de Levenshtein, em caracteres).
+
+Para tamanho e edições, os dois textos perdem antes as maiúsculas, os acentos e a pontuação, para que
+essas correções não pesem.
 
 | Tamanho do original | Edições permitidas | Mudança de tamanho |
 | ------------------- | ------------------ | ------------------ |
@@ -82,13 +95,14 @@ cp -n .env.example .env              # -n não sobrescreve um .env existente
 ```
 
 É preciso Node 22 ou mais novo. Crie uma chave em <https://platform.openai.com/api-keys> (a API é
-paga e exige créditos) e escreva-a no `.env`:
+paga e exige créditos) e edite o arquivo `.env`, escrevendo a chave
+depois do sinal de igual:
 
-```bash
-OPENAI_API_KEY=sua-chave-aqui
+```text
+OPENAI_API_KEY=
 ```
 
-O `.env` é ignorado pelo Git. Nunca coloque a chave no `.env.example`, no frontend ou no manifesto.
+A chave é lida somente pelo servidor. O `.env` é ignorado pelo Git. Nunca coloque a chave no `.env.example`, no frontend ou no manifesto.
 Para usar outro modelo, defina `OPENAI_MODEL`; ele precisa aceitar saída estruturada e
 `reasoning.effort`.
 
@@ -125,14 +139,14 @@ curl --cacert ~/.office-addin-dev-certs/ca.crt https://localhost:3001/correct \
 
 `GET /` mostra `"apiKeyConfigured": true` quando a chave foi lida (não garante que ela seja válida).
 
-| Status | Significado                                            |
-| ------ | ------------------------------------------------------ |
-| 200    | Análise concluída                                      |
-| 400    | Texto ausente, vazio, grande demais ou JSON inválido   |
-| 429    | Limite de uso da OpenAI atingido                       |
-| 502    | Falha da OpenAI, chave recusada ou sugestão descartada |
-| 503    | Chave não configurada ou conta sem créditos            |
-| 504    | O modelo demorou mais de 30 segundos                   |
+| Status | Significado                                          |
+| ------ | ---------------------------------------------------- |
+| 200    | Análise concluída                                    |
+| 400    | Texto ausente, vazio, grande demais ou JSON inválido |
+| 429    | Limite de uso da OpenAI atingido                     |
+| 502    | Falha da OpenAI, chave recusada ou resposta inválida |
+| 503    | Chave não configurada ou conta sem créditos          |
+| 504    | O modelo demorou mais de 30 segundos                 |
 
 ## Testar no Word Online
 
@@ -157,6 +171,7 @@ carregue de novo. Para encerrar o teste, feche o painel e pare os dois processos
 | Clicar em outro lugar e aplicar              | Só o trecho original muda            |
 | Alterar o trecho original e aplicar          | Operação recusada                    |
 | Descartar                                    | Documento não muda                   |
+| Aplicar duas correções em sequência          | Cada uma muda só o seu trecho        |
 | Parar a API e corrigir                       | Mensagem de erro legível             |
 | Corrigir duas frases iguais, uma de cada vez | Só a que foi selecionada muda        |
 | Corrigir trecho com uma palavra em negrito   | Observar o que acontece à formatação |
@@ -181,10 +196,9 @@ npm run validate # valida o manifesto
   precisar. Imagens em linha bloqueiam a aplicação.
 - **Parágrafos, listas e tabelas:** selecionar vários pode alterar estilos ou a estrutura.
 - **Qualidade:** a LLM pode errar, mudar o estilo ou "corrigir" algo certo, e respostas podem variar
-  entre chamadas. A validação não percebe trocas de sentido, números alterados nem antônimos. Revise
-  sempre.
-- **Falsos descartes:** uma correção que realmente acrescente ou remova uma negação, ou reescreva
-  muito um texto curto, é descartada.
+  entre chamadas. A validação não percebe antônimos, nomes trocados nem números escritos por extenso.
+  Revise sempre, com ou sem alerta.
+- **Alertas desnecessários:** transformar "três" em "3" ou "10.5" em "10,5" gera alerta.
 - **Custo e privacidade:** cada análise é cobrada. Segundo a OpenAI, dados da API não são usados para
   treinamento por padrão, mas podem ficar até 30 dias em registros de monitoramento de abuso.
 - **API local sem autenticação:** só escuta em `localhost`; não a exponha na rede.
