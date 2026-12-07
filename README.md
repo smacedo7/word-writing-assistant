@@ -1,64 +1,88 @@
 # Word Writing Assistant
 
-Suplemento de estudo para o Word: você seleciona um trecho, recebe uma sugestão de correção feita por
-uma LLM (OpenAI), revisa no painel lateral e decide se aplica.
+Suplemento (add-in) do Microsoft Word que sugere correções ortográficas e gramaticais em português
+brasileiro. Você seleciona um trecho do documento, uma LLM propõe uma versão corrigida e você decide,
+no painel lateral, se quer aplicá-la.
 
-> **Privacidade:** o texto selecionado é enviado à OpenAI. Use apenas textos fictícios. Nunca envie
-> documentos reais, institucionais ou sigilosos.
+A ideia é revisar um texto sem copiá-lo para outra ferramenta e colar de volta, mantendo o controle
+sobre o que muda. A inteligência artificial apenas **sugere**: a resposta do modelo passa por
+verificações automáticas, pode ser editada e só altera o documento depois da sua confirmação.
+
+A integração com o Word é feita com [Office.js](https://learn.microsoft.com/office/dev/add-ins/), e a
+chamada à [OpenAI API](https://platform.openai.com/docs) fica em um pequeno backend local, para que a
+chave nunca chegue ao navegador. É um projeto de estudo e portfólio, **não uma solução de produção**.
+
+> **Privacidade:** o texto selecionado é enviado à OpenAI. Use textos fictícios. Veja
+> [Segurança e privacidade](#segurança-e-privacidade).
+
+## Funcionalidades
+
+- Leitura do texto selecionado no Word (até 10.000 caracteres).
+- Correção ortográfica e gramatical em português brasileiro com uma LLM.
+- Texto original e sugestão lado a lado no painel, antes de qualquer alteração.
+- Edição manual da sugestão.
+- Substituição somente após confirmação; é possível descartar ou cancelar a análise.
+- Rastreamento do trecho analisado, mesmo que a seleção mude.
+- Alerta e confirmação adicional para sugestões suspeitas.
+- Mensagens claras para seleção vazia, falhas de rede, do provedor e de configuração.
+- Execução no Word Online.
+
+## Arquitetura
+
+```text
+Microsoft Word
+      ↓
+Office.js          lê a seleção e rastreia o trecho (range.track())
+      ↓
+Task Pane          https://localhost:3000
+      ↓            POST /correct
+Express API        https://localhost:3001
+      ↓
+OpenAI API         gera a sugestão
+      ↓
+Validação          procura mudanças arriscadas
+      ↓
+Sugestão           você revisa, edita e confirma
+      ↓
+Office.js          relê o trecho original e o substitui
+      ↓
+Documento
+```
+
+| Camada    | Onde                   | Responsabilidade                                    |
+| --------- | ---------------------- | --------------------------------------------------- |
+| Office.js | `src/taskpane/`        | Ler, rastrear e substituir trechos do documento     |
+| Task Pane | `src/taskpane/`        | Interface: original, sugestão, alertas e botões     |
+| API       | `server/index.js`      | Validar a entrada, responder HTTP e restringir CORS |
+| LLM       | `server/llm.js`        | Chamar a OpenAI e tratar erros do provedor          |
+| Validação | `server/validation.js` | Marcar sugestões suspeitas                          |
 
 ## Como funciona
 
-```
-Word (documento)
-   ↕ Office.js
-Painel lateral          https://localhost:3000   src/taskpane/
-   ↕ POST /correct (JSON)
-API Express             https://localhost:3001   server/index.js
-   ↕ Responses API (SDK oficial, chave no .env)  server/llm.js
-OpenAI
-```
+### 1. Do clique à sugestão
 
-### Do clique à sugestão
-
-1. O painel lê a seleção com `context.document.getSelection()` e chama `range.track()`. Um trecho
-   rastreado continua apontando para o mesmo lugar do documento depois que o `Word.run` termina.
-2. O texto vai para `POST /correct`.
-3. `correctText` chama o modelo (`gpt-6-luna` por padrão) com:
+1. O painel lê a seleção com `context.document.getSelection()` e chama `range.track()`.
+2. O texto é enviado para `POST /correct`.
+3. O servidor chama o modelo (`gpt-6-luna` por padrão) pela Responses API, com:
    - `instructions`: as regras de revisão, separadas do texto do usuário;
    - `input`: somente o texto selecionado;
    - `text.format`: um JSON Schema estrito, `{ "corrected": string }`, para não vir explicação;
-   - `store: false`: a resposta não fica armazenada para consulta posterior.
-4. `validateSuggestion` não confia na saída: recoloca os espaços das pontas, rejeita respostas vazias
-   e anota alertas para as suspeitas (veja abaixo).
-5. A API responde:
+   - `store: false`: pede que a resposta não fique armazenada para consulta posterior.
+4. O servidor recoloca os espaços das pontas, rejeita respostas vazias e anota os alertas.
 
-```json
-{
-  "original": "A taxa é 5%.",
-  "suggestion": "A taxa é 50%.",
-  "changed": true,
-  "suspicious": true,
-  "warnings": ["Um número ou valor mudou: “5%” → “50%”."]
-}
-```
+### 2. Validação da resposta
 
-Sem nada a corrigir, `suggestion` é `null` e `changed` é `false`.
+O sistema não confia cegamente na LLM. Uma sugestão é considerada suspeita quando:
 
-### Validação da sugestão (`server/validation.js`)
-
-Uma sugestão suspeita **não é descartada**: o painel a mostra com um alerta e os motivos, e só libera
-**Aplicar sugestão** depois que você marca a confirmação. Editar a sugestão desmarca a confirmação.
-
-Ela é suspeita quando:
-
-- um número muda, some, aparece ou troca de lugar. São comparados sinal, moeda, `%`, "mil/milhão",
-  decimais, datas e horas; só espaços, ponto de milhar e singular/plural da escala são ignorados;
-- muda o número de negações (`não`, `nem`, `nunca`, `nenhum` etc.);
+- um número muda, some, aparece ou troca de lugar, incluindo valores monetários, porcentagens,
+  decimais, datas, horas, sinal e "mil/milhão" (diferenças de espaço, ponto de milhar e
+  singular/plural da escala são ignoradas);
+- muda a quantidade de negações (`não`, `nem`, `nunca`, `nenhum` etc.);
 - mudam as quebras de linha;
-- o texto cresce ou encolhe demais, ou exige edições demais (distância de Levenshtein, em caracteres).
+- o texto cresce ou encolhe demais, ou grande parte dele é reescrita.
 
-Para tamanho e edições, os dois textos perdem antes as maiúsculas, os acentos e a pontuação, para que
-essas correções não pesem.
+Para medir tamanho e reescrita, os textos são comparados sem maiúsculas,
+acentos e pontuação, pela distância de edição (Levenshtein) em caracteres:
 
 | Tamanho do original | Edições permitidas | Mudança de tamanho |
 | ------------------- | ------------------ | ------------------ |
@@ -66,27 +90,62 @@ essas correções não pesem.
 | até 300             | 30%                | 35%                |
 | acima de 300        | 20%                | 20%                |
 
-Há folgas mínimas de 4 edições e 8 caracteres. Esses números são uma heurística, ajustada com poucos
-exemplos. A validação compara a forma, **não garante o sentido**: "aprovado" trocado por "rejeitado"
-passa. Ela vale só para a resposta do modelo, não para as suas edições no painel.
+Há folgas mínimas de 4 edições e 8 caracteres. São limites heurísticos, ajustados com poucos exemplos.
 
-### Da sugestão ao documento
+Uma sugestão suspeita **não é escondida**: o painel mostra um alerta com os motivos e só libera
+**Aplicar sugestão** depois que você marca a confirmação. Editar o texto desmarca a confirmação.
 
-Nada muda até você clicar em **Aplicar sugestão**. Nesse momento o painel:
+### 3. Da sugestão ao documento
+
+No Office.js, um `Range` normalmente só vale dentro do `Word.run` que o criou. `range.track()` o
+mantém válido enquanto a LLM responde e você revisa. Ao aplicar, o painel:
 
 1. relê o trecho rastreado e compara com o texto analisado;
-2. recusa a operação se o trecho foi alterado ou contém imagens em linha;
-3. substitui **o trecho analisado** com `insertText(..., Word.InsertLocation.replace)` e o seleciona.
+2. recusa a operação se o conteúdo mudou ou se há imagens em linha;
+3. substitui esse trecho com `insertText(..., Word.InsertLocation.replace)` e o seleciona.
 
-Se você apenas clicar em outro ponto do documento enquanto revisa, a sugestão continua indo para o
-trecho original, não para a nova seleção.
+A seleção atual não é usada na substituição: clicar em outro ponto do documento não muda o destino.
+O trecho é liberado com `untrack()` após aplicar ou descartar, ao iniciar outra análise, em caso de
+erro ou cancelamento e quando não há correção.
 
-O trecho rastreado é liberado com `untrack()` quando deixa de ser usado: após aplicar (com sucesso ou
-não), descartar, iniciar outra análise, ou quando a análise falha, é cancelada ou não há correção.
+## Tecnologias
 
-## Como iniciar
+- JavaScript, HTML e CSS (sem framework de interface)
+- Office.js (Word JavaScript API)
+- Node.js e Express
+- OpenAI API, com o SDK oficial `openai`
+- Webpack e Babel
+- `node:test`, o executor de testes nativo do Node.js
+- Projeto iniciado com o Yeoman Office Add-in Generator (`generator-office`)
 
-Na primeira vez, na raiz do projeto:
+## Estrutura do projeto
+
+```text
+word-writing-assistant/
+├── assets/                 ícones do suplemento
+├── server/
+│   ├── index.js            API Express (GET / e POST /correct)
+│   ├── llm.js              chamada à OpenAI
+│   ├── validation.js       regras de segurança das sugestões
+│   ├── smoke.js            verificação manual com o modelo real
+│   └── *.test.js           testes do backend
+├── src/
+│   ├── taskpane/           painel lateral (HTML, CSS e JavaScript)
+│   └── commands/           arquivo de comandos herdado do modelo inicial
+├── test/
+│   └── taskpane.test.js    testes do painel com Word simulado
+├── .env.example            modelo de configuração, sem chave
+├── manifest.xml            descrição do suplemento para o Word
+├── webpack.config.js
+└── package.json
+```
+
+## Configuração
+
+**Pré-requisitos:** Node.js 22.18 ou mais novo na linha 22, ou 24.11 em diante; uma conta Microsoft
+com acesso ao Word Online; e uma [chave da OpenAI](https://platform.openai.com/api-keys).
+
+Na raiz do projeto:
 
 ```bash
 npm install
@@ -94,74 +153,131 @@ npx office-addin-dev-certs install   # cria e confia no certificado HTTPS local
 cp -n .env.example .env              # -n não sobrescreve um .env existente
 ```
 
-É preciso Node 22 ou mais novo. Crie uma chave em <https://platform.openai.com/api-keys> (a API é
-paga e exige créditos) e edite o arquivo `.env`, escrevendo a chave
-depois do sinal de igual:
+Edite o `.env` e acrescente a sua chave depois do sinal de igual:
 
 ```text
 OPENAI_API_KEY=
 ```
 
-A chave é lida somente pelo servidor. O `.env` é ignorado pelo Git. Nunca coloque a chave no `.env.example`, no frontend ou no manifesto.
-Para usar outro modelo, defina `OPENAI_MODEL`; ele precisa aceitar saída estruturada e
-`reasoning.effort`.
+- O `.env` está no `.gitignore` e **não deve ser enviado ao Git**.
+- A chave é lida somente pelo backend. Nunca a coloque no frontend, no `manifest.xml` ou no
+  `.env.example`.
+- A OpenAI API é cobrada à parte: uma assinatura do ChatGPT não inclui créditos de API.
+- Opcional: `OPENAI_MODEL` troca o modelo, que precisa aceitar saída estruturada e
+  `reasoning.effort`.
 
-Depois, em dois terminais:
+## Executando
+
+O suplemento usa dois processos, cada um em um terminal:
 
 ```bash
-npm run api          # terminal 1: API em https://localhost:3001
+npm run api          # backend:  https://localhost:3001
 ```
 
 ```bash
-npm run dev-server   # terminal 2: painel em https://localhost:3000
+npm run dev-server   # frontend: https://localhost:3000
 ```
 
 A API não recarrega sozinha: depois de editar `server/` ou o `.env`, pare e inicie de novo.
 
-Para encerrar, use `Ctrl+C` em cada terminal. Se uma porta continuar ocupada:
+Para encerrar, use `Ctrl+C` em cada terminal. Se uma porta continuar ocupada (macOS/Linux):
 
 ```bash
 lsof -nP -iTCP:3000 -iTCP:3001 -sTCP:LISTEN   # mostra o PID
-kill PID
+kill PID                                      # troque PID pelo número exibido
 ```
 
-## Testar a API pelo terminal
+## Testando a API
+
+Verificar se o backend está no ar:
 
 ```bash
-curl --cacert ~/.office-addin-dev-certs/ca.crt https://localhost:3001/
+curl --cacert ~/.office-addin-dev-certs/ca.crt \
+  https://localhost:3001/
 ```
 
+```json
+{ "message": "API de correção funcionando!", "mode": "llm", "apiKeyConfigured": true }
+```
+
+`apiKeyConfigured` indica que a chave foi lida, não que ela é válida.
+
+Pedir uma correção (usa a chave e créditos):
+
 ```bash
-curl --cacert ~/.office-addin-dev-certs/ca.crt https://localhost:3001/correct \
+curl --cacert ~/.office-addin-dev-certs/ca.crt \
+  https://localhost:3001/correct \
   -H "Content-Type: application/json" \
-  -d '{"text":"Os documento foi analisado ontem."}'
+  -d '{"text":"Meul nome é samuel."}'
 ```
 
-`GET /` mostra `"apiKeyConfigured": true` quando a chave foi lida (não garante que ela seja válida).
+Exemplo de resposta (a sugestão depende do modelo):
+
+```json
+{
+  "original": "Meul nome é samuel.",
+  "suggestion": "Meu nome é Samuel.",
+  "changed": true,
+  "suspicious": false,
+  "warnings": []
+}
+```
+
+Sem nada a corrigir, `suggestion` é `null` e `changed` é `false`. Em uma sugestão suspeita,
+`suspicious` é `true` e `warnings` traz os motivos.
 
 | Status | Significado                                          |
 | ------ | ---------------------------------------------------- |
 | 200    | Análise concluída                                    |
 | 400    | Texto ausente, vazio, grande demais ou JSON inválido |
+| 413    | Corpo da requisição grande demais                    |
 | 429    | Limite de uso da OpenAI atingido                     |
+| 500    | Erro interno                                         |
 | 502    | Falha da OpenAI, chave recusada ou resposta inválida |
 | 503    | Chave não configurada ou conta sem créditos          |
 | 504    | O modelo demorou mais de 30 segundos                 |
 
-## Testar no Word Online
+## Usando no Word Online
 
-1. Deixe a API e o dev-server rodando.
-2. No navegador que você vai usar, abra `https://localhost:3000/taskpane.html` e
-   `https://localhost:3001/`. Não deve haver aviso de certificado.
-3. Em <https://office.com>, abra um documento do Word **de teste**.
-4. Vá em **Página Inicial > Suplementos > Mais Configurações > Carregar Meu Suplemento** e escolha o
-   `manifest.xml` da raiz do projeto. Os nomes podem variar conforme o idioma e a versão.
-5. Clique em **Show Task Pane** na guia Página Inicial.
+Com o backend e o frontend rodando:
 
-O manifesto fica guardado no armazenamento do navegador: se limpar os dados ou trocar de navegador,
-carregue de novo. Para encerrar o teste, feche o painel e pare os dois processos. Se o navegador pedir permissão para acessar a rede local, permita.
+1. No mesmo navegador, abra `https://localhost:3000/taskpane.html` e `https://localhost:3001/` e
+   confirme que não há aviso de certificado.
+2. Abra um documento **de teste** no Word Online (<https://office.com>).
+3. Vá em **Página Inicial**.
+4. Clique em **Suplementos**.
+5. Clique em **Mais Configurações**.
+6. Escolha **Carregar Meu Suplemento**.
+7. Selecione o `manifest.xml` da raiz do projeto.
+8. Abra **Show Task Pane** na guia Página Inicial.
 
-### Roteiro de verificação
+Os nomes dos menus podem variar conforme o idioma e a versão. O manifesto fica no armazenamento do
+navegador: se limpar os dados ou trocar de navegador, carregue-o de novo. Se o navegador pedir
+permissão para acessar a rede local, permita.
+
+## Testes
+
+```bash
+npm test            # testes automatizados
+npm run lint        # estilo e problemas comuns
+npm run build       # compila o frontend para dist/
+npm run validate    # valida o manifest.xml
+npm run llm:smoke   # consulta o modelo real
+```
+
+Há três níveis de verificação, que não se substituem:
+
+| Nível                  | O que prova                                        | Usa chave? |
+| ---------------------- | -------------------------------------------------- | ---------- |
+| `npm test` (com mocks) | A lógica da API, da validação e do painel          | Não        |
+| `npm run llm:smoke`    | O modelo real corrige três frases fictícias        | Sim        |
+| Roteiro manual no Word | O Office.js se comporta como esperado no documento | Sim        |
+
+Os testes automatizados simulam a OpenAI e o Word: não usam a rede para consultar o modelo nem abrem
+um documento. No `llm:smoke`, `DIFERE` significa que a resposta não foi idêntica à esperada, e ela
+ainda pode estar correta.
+
+### Roteiro manual
 
 | Faça                                         | Esperado                             |
 | -------------------------------------------- | ------------------------------------ |
@@ -172,38 +288,61 @@ carregue de novo. Para encerrar o teste, feche o painel e pare os dois processos
 | Alterar o trecho original e aplicar          | Operação recusada                    |
 | Descartar                                    | Documento não muda                   |
 | Aplicar duas correções em sequência          | Cada uma muda só o seu trecho        |
-| Parar a API e corrigir                       | Mensagem de erro legível             |
 | Corrigir duas frases iguais, uma de cada vez | Só a que foi selecionada muda        |
+| Parar a API e corrigir                       | Mensagem de erro legível             |
 | Corrigir trecho com uma palavra em negrito   | Observar o que acontece à formatação |
 | Corrigir dois parágrafos                     | Conferir quebras e estilos           |
 
-## Testes automatizados e build
+## Segurança e privacidade
 
-```bash
-npm test         # API (com OpenAI simulada) e painel (com Word simulado)
-npm run llm:smoke # três frases fictícias no modelo real (usa a chave e créditos)
-npm run lint
-npm run build
-npm run validate # valida o manifesto
-```
+- **O texto sai do seu computador.** Cada análise envia o trecho selecionado à OpenAI.
+- **Não use documentos confidenciais, pessoais ou institucionais** sem autorização. Durante o
+  desenvolvimento, use apenas textos fictícios.
+- Segundo a OpenAI, dados enviados à API não são usados para treinamento por padrão, mas podem ficar
+  até 30 dias em registros de monitoramento de abuso. Consulte a
+  [política atual](https://platform.openai.com/docs/guides/your-data).
+- A chave fica apenas no backend, e o servidor não registra a chave nem o texto enviado.
+- A API local não tem autenticação. Ela escuta só em `localhost`; não a exponha na rede.
+- **Revise toda sugestão**, com ou sem alerta.
 
-`npm test` não usa a rede nem a chave, e não abre o Word de verdade; o roteiro acima continua necessário.
+## Limitações atuais
 
-## Limitações conhecidas
+- **A LLM pode errar**, mudar o estilo, "corrigir" algo certo ou responder de formas diferentes para
+  o mesmo texto.
+- **A validação não garante o significado.** Antônimos ("aprovado" por "rejeitado"), nomes trocados e
+  números por extenso podem passar sem alerta.
+- **Há alertas desnecessários**, como ao transformar "três" em "3" ou "10.5" em "10,5".
+- **Edições manuais não são revalidadas:** os alertas se referem à sugestão do modelo.
+- **A formatação pode se perder**, pois o trecho inteiro é substituído (negrito, itálico, links).
+- **Elementos complexos não têm suporte completo:** notas de rodapé, comentários, tabelas, listas e
+  vários parágrafos podem ser afetados. Apenas imagens em linha bloqueiam a aplicação.
+- **Textos longos** podem estourar o tempo limite.
+- **Ambiente:** o foco é o Word Online; outras versões do Word não foram testadas sistematicamente.
+- **Somente desenvolvimento:** os endereços são `localhost`. Publicar exige hospedagem HTTPS e
+  ajustes no manifesto, no CORS, na URL da API e na autenticação.
 
-- **Formatação:** o trecho inteiro é substituído. Negrito, itálico, links, notas de rodapé ou
-  comentários dentro dele podem ser perdidos ou espalhados. Prefira trechos curtos e use desfazer se
-  precisar. Imagens em linha bloqueiam a aplicação.
-- **Parágrafos, listas e tabelas:** selecionar vários pode alterar estilos ou a estrutura.
-- **Qualidade:** a LLM pode errar, mudar o estilo ou "corrigir" algo certo, e respostas podem variar
-  entre chamadas. A validação não percebe antônimos, nomes trocados nem números escritos por extenso.
-  Revise sempre, com ou sem alerta.
-- **Alertas desnecessários:** transformar "três" em "3" ou "10.5" em "10,5" gera alerta.
-- **Custo e privacidade:** cada análise é cobrada. Segundo a OpenAI, dados da API não são usados para
-  treinamento por padrão, mas podem ficar até 30 dias em registros de monitoramento de abuso.
-- **API local sem autenticação:** só escuta em `localhost`; não a exponha na rede.
-- **Tamanho:** até 10.000 caracteres; trechos longos podem estourar o tempo limite.
-- **Somente desenvolvimento:** os endereços são `localhost`; publicar exige hospedagem HTTPS e
-  ajustes no manifesto, no CORS e na URL da API.
-- **Próxima melhoria possível:** substituir só as palavras alteradas, para preservar a formatação, e
-  destacar no painel o que mudou.
+## Roadmap
+
+Ideias para evoluções futuras, ainda não implementadas:
+
+- [ ] Preservar melhor a formatação, substituindo apenas o que mudou
+- [ ] Tratar comentários e notas de rodapé
+- [ ] Comparação visual das diferenças
+- [ ] Aceitar ou rejeitar cada alteração individualmente
+- [ ] Histórico de sugestões
+- [ ] Testes de ponta a ponta no Word
+- [ ] Integração com uma LLM institucional
+- [ ] Avaliar o Microsoft 365 Copilot, quando autorizado
+
+## Aprendizados
+
+- **Office Add-ins:** um suplemento é uma página web, descrita por um manifesto e exibida dentro do
+  Word.
+- **Office.js:** as operações são enfileiradas e só executadas em `context.sync()`; é preciso usar
+  `load()` antes de ler propriedades.
+- **Word Range:** `track()` e `untrack()` controlam referências a trechos entre chamadas assíncronas.
+- **APIs REST e Express:** contrato JSON, códigos de status, CORS e HTTPS local.
+- **async/await:** cancelamento com `AbortController`, tempo limite e estados concorrentes na tela.
+- **Integração com LLM:** saída estruturada, chave protegida no backend e tratamento de falhas.
+- **Programação defensiva:** a resposta da IA é uma entrada não confiável, que precisa ser validada e
+  revisada por uma pessoa.
