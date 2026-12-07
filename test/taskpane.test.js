@@ -160,3 +160,41 @@ test("erro HTTP é exibido e libera o trecho", async () => {
   assert.match(get("status").textContent, /Serviço fora/);
   assert.equal(word.tracked, 0);
 });
+
+test("cada trecho rastreado é liberado quando deixa de ser usado", async () => {
+  const { get, range, word } = setup();
+  await get("correct").onclick();
+  assert.equal(word.tracked, 1); // sugestão pendente
+
+  await get("correct").onclick(); // nova análise libera a anterior
+  await settle();
+  assert.equal(word.tracked, 1);
+
+  get("discard").onclick();
+  await settle();
+  assert.equal(word.tracked, 0);
+
+  await get("correct").onclick();
+  range.text = "outro texto"; // aplicação recusada também libera
+  await get("apply").onclick();
+  await settle();
+  assert.equal(word.tracked, 0);
+});
+
+test("descartar durante a aplicação é ignorado", async () => {
+  const { get, word, context } = setup();
+  await get("correct").onclick();
+  let resume;
+  context.sync = () => new Promise((resolve) => (resume = resolve));
+  const applying = get("apply").onclick();
+  get("discard").onclick();
+  assert.equal(word.tracked, 1);
+  assert.doesNotMatch(get("status").textContent, /descartada/);
+
+  context.sync = async () => {};
+  resume();
+  await applying;
+  await settle();
+  assert.deepEqual(word.inserted, ["uma casa"]);
+  assert.equal(word.tracked, 0);
+});

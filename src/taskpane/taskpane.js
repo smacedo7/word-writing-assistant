@@ -58,6 +58,8 @@ Office.onReady((info) => {
   element("apply").onclick = applySuggestion;
   element("suggestion").oninput = updateApplyButton;
   element("discard").onclick = () => {
+    // Durante a aplicação o trecho ainda está em uso e não pode ser liberado.
+    if (busy) return;
     clearSuggestion();
     message("Sugestão descartada. O documento não foi alterado.");
   };
@@ -146,6 +148,7 @@ async function applySuggestion() {
   const corrected = element("suggestion").value; // inclui edições manuais
   busy = true;
   element("apply").disabled = true;
+  element("discard").disabled = true;
   element("correct").disabled = true;
   try {
     // Passar o Range para Word.run reutiliza o contexto em que ele foi criado.
@@ -169,6 +172,7 @@ async function applySuggestion() {
   } finally {
     clearSuggestion();
     busy = false;
+    element("discard").disabled = false;
     element("correct").disabled = false;
   }
 }
