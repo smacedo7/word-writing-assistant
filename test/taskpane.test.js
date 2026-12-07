@@ -10,7 +10,14 @@ const source = readFileSync(path.join(__dirname, "../src/taskpane/taskpane.js"),
 function setup({ text = "uma caza", corrected = "uma casa", pictures = [], fetch } = {}) {
   const elements = {};
   const getElementById = (id) =>
-    (elements[id] ||= { hidden: false, disabled: false, textContent: "", value: "" });
+    (elements[id] ||= {
+      hidden: false,
+      disabled: false,
+      textContent: "",
+      value: "",
+      dataset: {},
+      replaceChildren() {},
+    });
   const word = { inserted: [], tracked: 0 };
   const range = {
     text,
@@ -52,6 +59,49 @@ test("não altera o documento antes de clicar em Aplicar", async () => {
   await settle();
   assert.deepEqual(word.inserted, ["uma casa"]);
   assert.equal(word.tracked, 0);
+});
+
+test("aplica a sugestão editada pelo usuário", async () => {
+  const { get, word } = setup();
+  await get("correct").onclick();
+  get("suggestion").value = "uma casinha";
+  get("suggestion").oninput();
+  await get("apply").onclick();
+  assert.deepEqual(word.inserted, ["uma casinha"]);
+});
+
+test("sugestão idêntica ao original não pode ser aplicada", async () => {
+  const { get } = setup({ corrected: "uma caza" });
+  await get("correct").onclick();
+  assert.equal(get("apply").disabled, true);
+});
+
+test("parágrafos do Word não contam como mudança", async () => {
+  const { get } = setup({ text: "um\rdois", corrected: "um\ndois" });
+  await get("correct").onclick();
+  assert.equal(get("apply").disabled, true);
+});
+
+test("descartar e cancelar não alteram o documento", async () => {
+  const discarded = setup();
+  await discarded.get("correct").onclick();
+  discarded.get("discard").onclick();
+  await discarded.get("apply").onclick();
+  assert.deepEqual(discarded.word.inserted, []);
+
+  const cancelled = setup({
+    fetch: (_url, { signal }) =>
+      new Promise((_resolve, reject) => {
+        signal.onabort = () => reject(new DOMException("cancelado", "AbortError"));
+      }),
+  });
+  const running = cancelled.get("correct").onclick();
+  await settle();
+  cancelled.get("cancel").onclick();
+  await running;
+  await settle();
+  assert.match(cancelled.get("status").textContent, /cancelada/);
+  assert.equal(cancelled.word.tracked, 0);
 });
 
 test("recusa aplicar se o trecho original foi alterado", async () => {

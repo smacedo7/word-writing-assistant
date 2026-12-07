@@ -1,25 +1,46 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
-<head>
-  <meta charset="UTF-8" />
-  <meta http-equiv="X-UA-Compatible" content="IE=Edge" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Word Writing Assistant</title>
-  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <link href="taskpane.css" rel="stylesheet" />
-</head>
-<body>
-  <section id="sideload-msg"><p>Abra este painel como suplemento no Word.</p></section>
-  <main id="app-body" hidden>
-    <h1>Assistente de escrita</h1>
-    <p>Selecione um trecho no documento e clique em Corrigir.</p>
-    <button id="correct" type="button">Corrigir seleção</button>
-    <p id="status" role="status" aria-live="polite"></p>
-    <section id="result" hidden>
-      <h2>Texto selecionado</h2><p id="original"></p>
-      <h2>Sugestão simulada</h2><p id="suggestion"></p>
-      <button id="apply" type="button" disabled>Aplicar sugestão</button>
-    </section>
-  </main>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=Edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Word Writing Assistant</title>
+    <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+    <link href="taskpane.css" rel="stylesheet" />
+  </head>
+  <body>
+    <section id="sideload-msg"><p>Abra este painel como suplemento no Word.</p></section>
+    <main id="app-body" hidden>
+      <h1>Assistente de escrita</h1>
+      <p>Selecione um trecho no documento e clique em Corrigir.</p>
+      <div class="actions">
+        <button id="correct" type="button">Corrigir seleção</button>
+        <button id="cancel" type="button" class="secondary" hidden>Cancelar</button>
+      </div>
+      <p id="status" role="status" aria-live="polite"></p>
+      <section id="result" hidden>
+        <h2>Texto original</h2>
+        <p id="original"></p>
+        <h2><label for="suggestion">Sugestão (você pode editar)</label></h2>
+        <textarea id="suggestion" rows="8" lang="pt-BR"></textarea>
+        <p class="hint">
+          Ao aplicar, formatações diferentes dentro do trecho (negrito, links, notas) podem ser
+          perdidas. Para desfazer, use Ctrl+Z ou ⌘Z no documento.
+        </p>
+        <div class="actions">
+          <button id="apply" type="button" disabled>Aplicar sugestão</button>
+          <button id="discard" type="button" class="secondary">Descartar</button>
+        </div>
+        <h2 id="matches-title">Ocorrências encontradas</h2>
+        <ul id="matches"></ul>
+      </section>
+      <footer>
+        <p>
+          O texto selecionado é enviado ao serviço externo
+          <a href="https://languagetool.org" target="_blank" rel="noopener">LanguageTool</a>. Não
+          use documentos reais ou sigilosos.
+        </p>
+      </footer>
+    </main>
+  </body>
 </html>
