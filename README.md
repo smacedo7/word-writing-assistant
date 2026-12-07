@@ -28,9 +28,8 @@ OpenAI
    - `input`: somente o texto selecionado;
    - `text.format`: um JSON Schema estrito, `{ "corrected": string }`, para não vir explicação;
    - `store: false`: a resposta não fica armazenada para consulta posterior.
-4. `validateSuggestion` não confia na saída: recoloca os espaços das pontas, e descarta respostas
-   vazias, com outra quantidade de linhas ou que alterem mais de 40% do texto (mínimo de 15
-   caracteres).
+4. `validateSuggestion` não confia na saída: recoloca os espaços das pontas e descarta respostas
+   vazias, com outra quantidade de linhas ou suspeitas (veja abaixo).
 5. A API responde:
 
 ```json
@@ -39,16 +38,38 @@ OpenAI
 
 Sem nada a corrigir, `suggestion` é `null` e `changed` é `false`.
 
+### Validação da sugestão (`server/validation.js`)
+
+Antes de comparar, os dois textos perdem maiúsculas, acentos e pontuação; assim, essas correções não
+pesam. A sugestão é descartada se:
+
+- mudar o número de negações (`não`, `nem`, `nunca`, `nenhum` etc.);
+- crescer ou encolher demais;
+- exigir edições demais (distância de Levenshtein, em caracteres).
+
+| Tamanho do original | Edições permitidas | Mudança de tamanho |
+| ------------------- | ------------------ | ------------------ |
+| até 60 caracteres   | 40%                | 60%                |
+| até 300             | 30%                | 35%                |
+| acima de 300        | 20%                | 20%                |
+
+Há folgas mínimas de 4 edições e 8 caracteres. Esses números são uma heurística, ajustada com poucos
+exemplos. A validação compara a forma, **não garante o sentido**: "aprovado" trocado por "rejeitado"
+passa. Ela vale só para a resposta do modelo, não para as suas edições no painel.
+
 ### Da sugestão ao documento
 
 Nada muda até você clicar em **Aplicar sugestão**. Nesse momento o painel:
 
 1. relê o trecho rastreado e compara com o texto analisado;
-2. recusa a operação se o trecho foi alterado ou contém imagens;
+2. recusa a operação se o trecho foi alterado ou contém imagens em linha;
 3. substitui **o trecho analisado** com `insertText(..., Word.InsertLocation.replace)` e o seleciona.
 
 Se você apenas clicar em outro ponto do documento enquanto revisa, a sugestão continua indo para o
 trecho original, não para a nova seleção.
+
+O trecho rastreado é liberado com `untrack()` quando deixa de ser usado: após aplicar (com sucesso ou
+não), descartar, iniciar outra análise, ou quando a análise falha, é cancelada ou não há correção.
 
 ## Como iniciar
 
@@ -160,9 +181,10 @@ npm run validate # valida o manifesto
   precisar. Imagens em linha bloqueiam a aplicação.
 - **Parágrafos, listas e tabelas:** selecionar vários pode alterar estilos ou a estrutura.
 - **Qualidade:** a LLM pode errar, mudar o estilo ou "corrigir" algo certo, e respostas podem variar
-  entre chamadas. A validação barra mudanças grandes, mas não uma troca pequena de sentido, como um
-  "não" removido. Revise sempre.
-- **Falsos descartes:** textos informais com muitas abreviações podem passar do limite de 40%.
+  entre chamadas. A validação não percebe trocas de sentido, números alterados nem antônimos. Revise
+  sempre.
+- **Falsos descartes:** uma correção que realmente acrescente ou remova uma negação, ou reescreva
+  muito um texto curto, é descartada.
 - **Custo e privacidade:** cada análise é cobrada. Segundo a OpenAI, dados da API não são usados para
   treinamento por padrão, mas podem ficar até 30 dias em registros de monitoramento de abuso.
 - **API local sem autenticação:** só escuta em `localhost`; não a exponha na rede.
