@@ -17,6 +17,36 @@ const NEGATIONS = new Set(
   "nao n naum senao nem nunca jamais nenhum nenhuma nenhuns nenhumas ninguem nada".split(" ")
 );
 
+// Um número com o que muda o seu valor: sinal, moeda, porcentagem ou "mil/milhão/bilhão".
+// Os separadores . , / : - no meio cobrem decimais, milhares, datas, horas e intervalos.
+const NUMBER =
+  /(?:(?<![\p{L}\p{N}])[-−])?(?:(?:R\$|US\$|\$|€|£)\s*)?(?:(?<![\p{L}\p{N}])[-−])?\d+(?:[.,/:-]\d+)*(?:\s*%|\s+por cento|\s+(?:mil|milhão|milhões|bilhão|bilhões|trilhão|trilhões)(?!\p{L}))?/giu;
+
+// Ignora só diferenças de escrita: espaços, ponto de milhar e singular/plural da escala.
+function canonicalNumber(token) {
+  return token
+    .toLowerCase()
+    .replace(/por cento/, "%")
+    .replace(/\s+/g, "")
+    .replace(/−/g, "-")
+    .replace(/(?<=\d)\.(?=\d{3}(?!\d))/g, "")
+    .replace(/(milh|bilh|trilh)(ão|ões)/, "$1");
+}
+
+// Compara na ordem em que aparecem, para também notar números trocados de lugar.
+function findNumberChange(original, suggestion) {
+  const before = original.match(NUMBER) || [];
+  const after = suggestion.match(NUMBER) || [];
+  for (let i = 0; i < Math.max(before.length, after.length); i++) {
+    if (i >= after.length) return `Um número ou valor foi removido: “${before[i]}”.`;
+    if (i >= before.length) return `Um número ou valor foi adicionado: “${after[i]}”.`;
+    if (canonicalNumber(before[i]) !== canonicalNumber(after[i])) {
+      return `Um número ou valor mudou: “${before[i]}” → “${after[i]}”.`;
+    }
+  }
+  return null;
+}
+
 // Remove o que deve pesar pouco: maiúsculas, acentos, pontuação, símbolos e espaços repetidos.
 function simplify(text) {
   return text
@@ -63,6 +93,8 @@ function findWarnings(original, suggestion) {
   if (countNegations(before) !== countNegations(after)) {
     warnings.push("Uma negação foi adicionada ou removida.");
   }
+  const numberChange = findNumberChange(original, suggestion);
+  if (numberChange) warnings.push(numberChange);
   const sizeLimit = Math.max(MIN_SIZE_CHANGE, Math.round(before.length * tier.size));
   // Proporção sobre o texto mais longo, para não punir abreviações escritas por extenso.
   const longest = Math.max(before.length, after.length);
