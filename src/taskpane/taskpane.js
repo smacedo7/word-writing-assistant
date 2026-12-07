@@ -4,12 +4,7 @@ const API_URL = "https://localhost:3001/correct";
 let pending = null;
 let busy = false;
 let request = null; // AbortController da requisição em andamento
-const REQUEST_TIMEOUT_MS = 15000;
-const STATUS_LABELS = {
-  applied: "incluída na sugestão",
-  conflict: "não incluída: conflita com outra",
-  no_replacement: "sem alternativa automática",
-};
+const REQUEST_TIMEOUT_MS = 40000; // maior que o limite de 30 s do servidor
 
 function element(id) {
   return document.getElementById(id);
@@ -21,9 +16,9 @@ function message(text, state = "") {
   if (state) status.dataset.state = state;
   else delete status.dataset.state;
 }
-function showSuggestion(original, corrected) {
+function showSuggestion(original, suggestion) {
   element("original").textContent = original;
-  element("suggestion").value = corrected;
+  element("suggestion").value = suggestion;
   element("result").hidden = false;
   updateApplyButton();
 }
@@ -31,22 +26,6 @@ function showSuggestion(original, corrected) {
 function updateApplyButton() {
   const value = element("suggestion").value;
   element("apply").disabled = !pending || !value.trim() || value === pending.original;
-}
-function showMatches(original, matches) {
-  element("matches-title").hidden = matches.length === 0;
-  element("matches").replaceChildren(
-    ...matches.map(({ offset, length, message: reason, replacements, status }) => {
-      const item = document.createElement("li");
-      const excerpt = original.slice(offset, offset + length);
-      const options = replacements.slice(0, 3).join(", ");
-      // textContent nunca interpreta HTML vindo do documento ou da API.
-      item.textContent =
-        `“${excerpt}”: ${reason}` +
-        (options ? ` Alternativas: ${options}.` : "") +
-        ` (${STATUS_LABELS[status]})`;
-      return item;
-    })
-  );
 }
 // Um Range "rastreado" continua apontando para o mesmo trecho entre chamadas de Word.run,
 // mesmo que o usuário mude a seleção. Quando não for mais usado, precisa ser liberado.
@@ -112,18 +91,17 @@ async function run() {
     }
     message("Analisando o texto...", "loading");
     const data = await requestCorrection(original);
-    pending = { ...captured, original };
-    showSuggestion(original, data.corrected);
-    showMatches(original, data.matches);
-    if (original === data.corrected) {
-      message("Nenhuma mudança automática sugerida.", "success");
-    } else {
-      message("Revise a sugestão antes de aplicar.", "success");
+    if (!data.changed) {
+      message("Nenhuma correção sugerida.", "success");
+      return;
     }
+    pending = { ...captured, original };
+    showSuggestion(original, data.suggestion);
+    message("Sugestão gerada com sucesso. Revise antes de aplicar.", "success");
   } catch (error) {
     clearSuggestion();
     if (error.name === "AbortError") message("Análise cancelada ou sem resposta a tempo.");
-    else message(`Não foi possível corrigir: ${error.message}`, "error");
+    else message(`Não foi possível obter uma sugestão. ${error.message}`, "error");
   } finally {
     // Se a sugestão não foi guardada, o trecho rastreado não será mais usado.
     if (captured && !pending) releaseRange(captured.range);
@@ -151,11 +129,7 @@ async function requestCorrection(text) {
     }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Erro HTTP ${response.status}`);
-    if (
-      data.original !== text ||
-      typeof data.corrected !== "string" ||
-      !Array.isArray(data.matches)
-    ) {
+    if (data.original !== text || (data.changed && typeof data.suggestion !== "string")) {
       throw new Error("Resposta inesperada da API.");
     }
     return data;

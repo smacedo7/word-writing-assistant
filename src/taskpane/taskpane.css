@@ -76,8 +76,5 @@ input::placeholder, textarea::placeholder { color: #5f6368; opacity: 1; }
 #status[data-state="success"] { background-color: #e6f4ea; border-color: #137333; }
 #status[data-state="error"] { background-color: #fce8e6; border-color: #b3261e; color: #8c1d18; }
 .hint, footer p { font-size: 0.87rem; color: #4a4f55; }
-a { color: #185abd; }
-#matches { padding-left: 20px; overflow-wrap: anywhere; }
-#matches li { margin-bottom: 8px; }
 #result { min-width: 0; }
 footer { margin-top: 24px; border-top: 1px solid #d7dce1; }
