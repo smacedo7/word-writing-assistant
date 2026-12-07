@@ -1,6 +1,7 @@
 // Correção de texto com uma LLM, usando o SDK oficial da OpenAI (Responses API).
 
 const OpenAI = require("openai");
+const { findSuspicion } = require("./validation");
 
 const DEFAULT_MODEL = "gpt-6-luna";
 const TIMEOUT_MS = 30000;
@@ -62,23 +63,6 @@ function toServiceError(error) {
   return new ServiceError(502, "A OpenAI retornou um erro.");
 }
 
-// Distância de edição (Levenshtein), calculada só até "limit" para não pesar em textos longos.
-function editDistance(a, b, limit) {
-  if (Math.abs(a.length - b.length) > limit) return limit + 1;
-  let previous = Array.from({ length: b.length + 1 }, (_, j) => (j <= limit ? j : limit + 1));
-  for (let i = 1; i <= a.length; i++) {
-    const current = new Array(b.length + 1).fill(limit + 1);
-    if (i <= limit) current[0] = i;
-    const end = Math.min(b.length, i + limit);
-    for (let j = Math.max(1, i - limit); j <= end; j++) {
-      const substitution = previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1);
-      current[j] = Math.min(substitution, previous[j] + 1, current[j - 1] + 1);
-    }
-    previous = current;
-  }
-  return Math.min(previous[b.length], limit + 1);
-}
-
 const countLineBreaks = (text) => (text.match(/[\n\v]/g) || []).length;
 
 // Não confiamos na saída do modelo: devolve a sugestão validada, ou null se nada mudou.
@@ -92,11 +76,8 @@ function validateSuggestion(original, corrected) {
   if (countLineBreaks(suggestion) !== countLineBreaks(original)) {
     throw new ServiceError(502, "A sugestão alterou as quebras de linha e foi descartada.");
   }
-  // Aceita alterar até 40% do texto (mínimo de 15 caracteres, para frases curtas).
-  const limit = Math.max(15, Math.ceil(original.length * 0.4));
-  if (editDistance(original, suggestion, limit) > limit) {
-    throw new ServiceError(502, "A sugestão ficou muito diferente do original e foi descartada.");
-  }
+  const suspicion = findSuspicion(original, suggestion);
+  if (suspicion) throw new ServiceError(502, suspicion);
   return suggestion;
 }
 
