@@ -9,23 +9,36 @@ const REQUEST_TIMEOUT_MS = 40000; // maior que o limite de 30 s do servidor
 function element(id) {
   return document.getElementById(id);
 }
-// state: "loading", "success", "error" ou vazio (informação neutra).
+// state: "loading", "success", "warning", "error" ou vazio (informação neutra).
 function message(text, state = "") {
   const status = element("status");
   status.textContent = text;
   if (state) status.dataset.state = state;
   else delete status.dataset.state;
 }
-function showSuggestion(original, suggestion) {
+function showSuggestion(original, suggestion, warnings) {
+  const suspicious = warnings.length > 0;
+  element("warning").hidden = !suspicious;
+  element("confirm-row").hidden = !suspicious;
+  element("warning-reasons").textContent = warnings.join(" ");
+  element("confirm-risk").checked = false;
+  element("result").dataset.suspicious = String(suspicious);
   element("original").textContent = original;
   element("suggestion").value = suggestion;
   element("result").hidden = false;
   updateApplyButton();
 }
-// Só permite aplicar se a sugestão (talvez editada) não for vazia nem igual ao original.
+// Exige sugestão (talvez editada) não vazia e diferente do original e, se houver alerta,
+// a confirmação extra do usuário.
 function updateApplyButton() {
   const value = element("suggestion").value;
-  element("apply").disabled = !pending || !value.trim() || value === pending.original;
+  const confirmed = !pending?.suspicious || element("confirm-risk").checked;
+  element("apply").disabled = !pending || !value.trim() || value === pending.original || !confirmed;
+}
+// A confirmação vale para o texto que o usuário viu: editar exige confirmar de novo.
+function onSuggestionEdited() {
+  element("confirm-risk").checked = false;
+  updateApplyButton();
 }
 // Um Range "rastreado" continua apontando para o mesmo trecho entre chamadas de Word.run,
 // mesmo que o usuário mude a seleção. Quando não for mais usado, precisa ser liberado.
@@ -56,7 +69,8 @@ Office.onReady((info) => {
   element("app-body").hidden = false;
   element("correct").onclick = run;
   element("apply").onclick = applySuggestion;
-  element("suggestion").oninput = updateApplyButton;
+  element("suggestion").oninput = onSuggestionEdited;
+  element("confirm-risk").onchange = updateApplyButton;
   element("discard").onclick = () => {
     // Durante a aplicação o trecho ainda está em uso e não pode ser liberado.
     if (busy) return;
@@ -97,9 +111,10 @@ async function run() {
       message("Nenhuma correção sugerida.", "success");
       return;
     }
-    pending = { ...captured, original };
-    showSuggestion(original, data.suggestion);
-    message("Sugestão gerada com sucesso. Revise antes de aplicar.", "success");
+    pending = { ...captured, original, suspicious: data.warnings.length > 0 };
+    showSuggestion(original, data.suggestion, data.warnings);
+    if (pending.suspicious) message("Sugestão de maior risco. Veja o alerta abaixo.", "warning");
+    else message("Sugestão gerada com sucesso. Revise antes de aplicar.", "success");
   } catch (error) {
     clearSuggestion();
     if (error.name === "AbortError") message("Análise cancelada ou sem resposta a tempo.");
@@ -131,7 +146,8 @@ async function requestCorrection(text) {
     }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Erro HTTP ${response.status}`);
-    if (data.original !== text || (data.changed && typeof data.suggestion !== "string")) {
+    const complete = typeof data.suggestion === "string" && Array.isArray(data.warnings);
+    if (data.original !== text || (data.changed && !complete)) {
       throw new Error("Resposta inesperada da API.");
     }
     return data;
@@ -143,7 +159,8 @@ async function requestCorrection(text) {
 }
 
 async function applySuggestion() {
-  if (!pending || busy) return;
+  updateApplyButton(); // garante as regras mesmo que o botão seja acionado por outro meio
+  if (element("apply").disabled || busy) return;
   const { range, snapshot } = pending;
   const corrected = element("suggestion").value; // inclui edições manuais
   busy = true;

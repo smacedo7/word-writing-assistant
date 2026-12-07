@@ -27,6 +27,8 @@ function simplify(text) {
     .trim();
 }
 
+const countLineBreaks = (text) => (text.match(/[\n\v]/g) || []).length;
+
 const countNegations = (simplified) =>
   simplified.split(" ").filter((word) => NEGATIONS.has(word)).length;
 
@@ -48,26 +50,29 @@ function editDistance(a, b, limit) {
   return Math.min(previous[b.length], limit + 1);
 }
 
-// Devolve o motivo da suspeita, ou null se a sugestão passou.
-function findSuspicion(original, suggestion) {
+// Devolve os motivos de suspeita. Lista vazia significa que a sugestão passou.
+function findWarnings(original, suggestion) {
   const before = simplify(original);
   const after = simplify(suggestion);
   const tier = TIERS.find(({ upTo }) => before.length <= upTo);
+  const warnings = [];
 
+  if (countLineBreaks(original) !== countLineBreaks(suggestion)) {
+    warnings.push("As quebras de linha mudaram.");
+  }
   if (countNegations(before) !== countNegations(after)) {
-    return "A sugestão adicionou ou removeu uma negação e foi descartada.";
+    warnings.push("Uma negação foi adicionada ou removida.");
   }
   const sizeLimit = Math.max(MIN_SIZE_CHANGE, Math.round(before.length * tier.size));
-  if (Math.abs(after.length - before.length) > sizeLimit) {
-    return "A sugestão mudou demais o tamanho do texto e foi descartada.";
-  }
   // Proporção sobre o texto mais longo, para não punir abreviações escritas por extenso.
   const longest = Math.max(before.length, after.length);
   const editLimit = Math.max(MIN_EDITS, Math.round(longest * tier.edits));
-  if (editDistance(before, after, editLimit) > editLimit) {
-    return "A sugestão ficou muito diferente do original e foi descartada.";
+  if (Math.abs(after.length - before.length) > sizeLimit) {
+    warnings.push("O tamanho do texto mudou muito.");
+  } else if (editDistance(before, after, editLimit) > editLimit) {
+    warnings.push("Grande parte do texto foi reescrita.");
   }
-  return null;
+  return warnings;
 }
 
-module.exports = { findSuspicion };
+module.exports = { findWarnings };

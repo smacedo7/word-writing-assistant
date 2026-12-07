@@ -7,7 +7,9 @@ const vm = require("node:vm");
 
 const source = readFileSync(path.join(__dirname, "../src/taskpane/taskpane.js"), "utf8");
 
-function setup({ text = "uma caza", suggestion = "uma casa", pictures = [], fetch } = {}) {
+function setup(options = {}) {
+  const { text = "uma caza", suggestion = "uma casa", pictures = [], fetch } = options;
+  const { warnings = [] } = options;
   const elements = {};
   const getElementById = (id) =>
     (elements[id] ||= {
@@ -44,6 +46,7 @@ function setup({ text = "uma caza", suggestion = "uma casa", pictures = [], fetc
           original: JSON.parse(body).text,
           suggestion,
           changed: suggestion !== null,
+          warnings,
         })),
     AbortController,
     setTimeout,
@@ -197,4 +200,26 @@ test("descartar durante a aplicação é ignorado", async () => {
   await settle();
   assert.deepEqual(word.inserted, ["uma casa"]);
   assert.equal(word.tracked, 0);
+});
+
+test("sugestão suspeita é exibida, mas exige confirmação para aplicar", async () => {
+  const { get, word } = setup({ warnings: ["Uma negação foi adicionada ou removida."] });
+  await get("correct").onclick();
+  assert.equal(get("result").hidden, false);
+  assert.equal(get("warning").hidden, false);
+  assert.equal(get("suggestion").value, "uma casa");
+  assert.match(get("warning-reasons").textContent, /negação/);
+  assert.equal(get("apply").disabled, true);
+  await get("apply").onclick();
+  assert.deepEqual(word.inserted, []);
+
+  get("confirm-risk").checked = true;
+  get("confirm-risk").onchange();
+  get("suggestion").oninput(); // editar desfaz a confirmação
+  assert.equal(get("apply").disabled, true);
+
+  get("confirm-risk").checked = true;
+  get("confirm-risk").onchange();
+  await get("apply").onclick();
+  assert.deepEqual(word.inserted, ["uma casa"]);
 });

@@ -19,6 +19,15 @@
       </div>
       <p id="status" role="status" aria-live="polite"></p>
       <section id="result" hidden>
+        <div id="warning" role="alert" hidden>
+          <p>
+            <strong>
+              A sugestão foi considerada significativamente diferente do texto original. Revise com
+              atenção antes de aplicar.
+            </strong>
+          </p>
+          <p id="warning-reasons"></p>
+        </div>
         <h2>Texto original</h2>
         <p id="original"></p>
         <h2><label for="suggestion">Sugestão (você pode editar)</label></h2>
@@ -28,6 +37,10 @@
           perdidas. Para desfazer, use Ctrl+Z ou ⌘Z no documento.
         </p>
         <p class="hint">A sugestão será aplicada ao trecho originalmente analisado.</p>
+        <label id="confirm-row" hidden>
+          <input id="confirm-risk" type="checkbox" />
+          Revisei a sugestão e quero aplicá-la mesmo assim.
+        </label>
         <div class="actions">
           <button id="apply" type="button" disabled>Aplicar sugestão</button>
           <button id="discard" type="button" class="secondary">Descartar</button>

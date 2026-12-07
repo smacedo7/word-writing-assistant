@@ -34,8 +34,15 @@ app.post("/correct", async (request, response) => {
       .json({ error: "Envie 'text' como texto não vazio de até 10.000 caracteres." });
   }
   // app.locals.llmClient permite que os testes simulem a OpenAI sem usar a rede.
-  const suggestion = await correctText(text, app.locals.llmClient);
-  response.json({ original: text, suggestion, changed: suggestion !== null });
+  const result = await correctText(text, app.locals.llmClient);
+  const warnings = result?.warnings ?? [];
+  response.json({
+    original: text,
+    suggestion: result?.suggestion ?? null,
+    changed: result !== null,
+    suspicious: warnings.length > 0,
+    warnings,
+  });
 });
 
 app.use((error, _request, response, next) => {

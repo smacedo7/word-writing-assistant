@@ -52,6 +52,8 @@ test("POST /correct devolve a sugestão", () =>
       original: "Meul nome é samuel.",
       suggestion: "Meu nome é Samuel.",
       changed: true,
+      suspicious: false,
+      warnings: [],
     });
   }));
 
@@ -63,6 +65,8 @@ test("POST /correct não devolve sugestão idêntica", () =>
       original: "Meu nome é Samuel.",
       suggestion: null,
       changed: false,
+      suspicious: false,
+      warnings: [],
     });
   }));
 

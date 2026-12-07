@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { findSuspicion } = require("./validation");
+const { findWarnings } = require("./validation");
 const { validateSuggestion } = require("./llm");
 
 // Todos os textos são fictícios.
@@ -25,7 +25,7 @@ const SUSPECT = [
   ["Eu não concordo com a proposta.", "Eu concordo com a proposta.", /negação/],
   ["Eu concordo com a proposta.", "Eu não concordo com a proposta.", /negação/],
   ["Sim.", "Não, jamais.", /negação/],
-  ["O relatório foi aprovado.", "O prédio foi demolido.", /muito diferente/],
+  ["O relatório foi aprovado.", "O prédio foi demolido.", /reescrita/],
   [
     "A equipe fictícia revisou o cronograma e confirmou a entrega para o fim do mês.",
     "A entrega foi confirmada.",
@@ -35,14 +35,15 @@ const SUSPECT = [
 
 test("aceita correções legítimas", () => {
   for (const [original, suggestion] of ACCEPTED) {
-    assert.equal(validateSuggestion(original, suggestion), suggestion, original);
+    assert.deepEqual(validateSuggestion(original, suggestion), { suggestion, warnings: [] });
   }
 });
 
 test("considera suspeitas as mudanças de negação, tamanho ou conteúdo", () => {
   for (const [original, suggestion, reason] of SUSPECT) {
-    assert.match(findSuspicion(original, suggestion) || "", reason, suggestion);
-    assert.throws(() => validateSuggestion(original, suggestion), { status: 502 });
+    const result = validateSuggestion(original, suggestion);
+    assert.equal(result.suggestion, suggestion); // continua visível para o usuário
+    assert.match(result.warnings.join(" "), reason, suggestion);
   }
 });
 
@@ -54,11 +55,11 @@ test("em texto longo, tolera correções espalhadas mas não um parágrafo a mai
   const sentence = "os relatorio ficticio foi entregue ontem a tarde. ";
   const original = sentence.repeat(20);
   const fixed = "Os relatórios fictícios foram entregues ontem à tarde. ".repeat(20);
-  assert.equal(findSuspicion(original, fixed), null);
-  assert.match(findSuspicion(original, original + sentence.repeat(6)), /tamanho/);
+  assert.deepEqual(findWarnings(original, fixed), []);
+  assert.match(findWarnings(original, original + sentence.repeat(6)).join(" "), /tamanho/);
 });
 
 // Documenta o limite da validação: ela compara a forma, não o sentido.
 test("uma troca de palavra que inverte o sentido NÃO é detectada", () => {
-  assert.equal(findSuspicion("O relatório foi aprovado.", "O relatório foi rejeitado."), null);
+  assert.deepEqual(findWarnings("O relatório foi aprovado.", "O relatório foi rejeitado."), []);
 });

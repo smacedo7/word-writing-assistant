@@ -17,11 +17,12 @@ async function main() {
     if (error.code !== "ENOENT") throw error;
   }
   for (const [text, expected] of CASES) {
-    const suggestion = await correctText(text);
+    const result = await correctText(text);
+    const suggestion = result?.suggestion ?? null;
     const ok = suggestion === expected;
     if (!ok) process.exitCode = 1;
     console.log(
-      `${ok ? "OK   " : "DIFERE"} ${JSON.stringify(text)} -> ${JSON.stringify(suggestion)}`
+      `${ok ? "OK   " : "DIFERE"} ${JSON.stringify(text)} -> ${JSON.stringify(suggestion)} ${result?.warnings.join(" ") ?? ""}`
     );
   }
 }
