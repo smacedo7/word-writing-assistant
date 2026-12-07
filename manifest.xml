@@ -5,7 +5,7 @@
   <ProviderName>Word Writing Assistant</ProviderName>
   <DefaultLocale>pt-BR</DefaultLocale>
   <DisplayName DefaultValue="word-writing-assistant-v2"/>
-  <Description DefaultValue="Correção simulada de texto selecionado no Word."/>
+  <Description DefaultValue="Sugestões de correção gramatical para o texto selecionado no Word."/>
   <IconUrl DefaultValue="https://localhost:3000/assets/icon-32.png"/>
   <HighResolutionIconUrl DefaultValue="https://localhost:3000/assets/icon-64.png"/>
   <SupportUrl DefaultValue="https://localhost:3000/"/>
