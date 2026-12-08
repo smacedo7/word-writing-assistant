@@ -3,7 +3,7 @@
 const OpenAI = require("openai");
 const { findWarnings } = require("./validation");
 
-const DEFAULT_MODEL = "gpt-6-luna";
+const DEFAULT_MODEL = "gpt-5.6-luna";
 const TIMEOUT_MS = 30000;
 
 const INSTRUCTIONS = `Você é um revisor de textos em português brasileiro.
