@@ -1,9 +1,9 @@
 // Correção de texto com uma LLM, usando o SDK oficial da OpenAI (Responses API).
 
 const OpenAI = require("openai");
-const { findSuspicion } = require("./validation");
+const { findWarnings } = require("./validation");
 
-const DEFAULT_MODEL = "gpt-6-luna";
+const DEFAULT_MODEL = "gpt-5.6-luna";
 const TIMEOUT_MS = 30000;
 
 const INSTRUCTIONS = `Você é um revisor de textos em português brasileiro.
@@ -63,9 +63,8 @@ function toServiceError(error) {
   return new ServiceError(502, "A OpenAI retornou um erro.");
 }
 
-const countLineBreaks = (text) => (text.match(/[\n\v]/g) || []).length;
-
-// Não confiamos na saída do modelo: devolve a sugestão validada, ou null se nada mudou.
+// Não confiamos na saída do modelo. Devolve null se nada mudou; senão, a sugestão e os alertas.
+// Sugestão suspeita não é descartada: o usuário a vê e decide.
 function validateSuggestion(original, corrected) {
   if (typeof corrected !== "string" || !corrected.trim()) {
     throw new ServiceError(502, "O modelo devolveu uma resposta vazia.");
@@ -73,17 +72,15 @@ function validateSuggestion(original, corrected) {
   // Os espaços das pontas pertencem à seleção do Word; o modelo costuma removê-los.
   const suggestion = original.match(/^\s*/)[0] + corrected.trim() + original.match(/\s*$/)[0];
   if (suggestion.normalize() === original.normalize()) return null;
-  if (countLineBreaks(suggestion) !== countLineBreaks(original)) {
-    throw new ServiceError(502, "A sugestão alterou as quebras de linha e foi descartada.");
-  }
-  const suspicion = findSuspicion(original, suggestion);
-  if (suspicion) throw new ServiceError(502, suspicion);
-  return suggestion;
+  return { suggestion, warnings: findWarnings(original, suggestion) };
 }
 
 function createClient() {
   if (!process.env.OPENAI_API_KEY) {
-    throw new ServiceError(503, "Chave da OpenAI não configurada no servidor.");
+    throw new ServiceError(
+      503,
+      "Chave da OpenAI não configurada. Defina OPENAI_API_KEY no .env e reinicie a API."
+    );
   }
   // Sem repetição automática, para a resposta chegar antes de o painel desistir.
   return new OpenAI({ timeout: TIMEOUT_MS, maxRetries: 0 });

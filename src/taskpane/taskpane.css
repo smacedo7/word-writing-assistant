@@ -75,6 +75,12 @@ input::placeholder, textarea::placeholder { color: #5f6368; opacity: 1; }
 #status[data-state="loading"] { background-color: #e8f0fc; border-color: #185abd; }
 #status[data-state="success"] { background-color: #e6f4ea; border-color: #137333; }
 #status[data-state="error"] { background-color: #fce8e6; border-color: #b3261e; color: #8c1d18; }
+#status[data-state="warning"], #warning { background-color: #fef3d7; border-color: #8a5300; }
+#warning { margin-top: 16px; padding: 12px; border: 2px solid #8a5300; border-radius: 4px; }
+#warning p { margin: 0 0 8px; }
+#confirm-row { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 12px; font-weight: 600; }
+#confirm-row input { margin-top: 4px; }
+#result[data-suspicious="true"] #suggestion { border-color: #8a5300; }
 .hint, footer p { font-size: 0.87rem; color: #4a4f55; }
 #result { min-width: 0; }
 footer { margin-top: 24px; border-top: 1px solid #d7dce1; }

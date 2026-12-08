@@ -23,7 +23,10 @@ test("devolve a sugestão e pede saída estruturada sem armazenamento", async ()
       },
     },
   };
-  assert.equal(await correctText("Meul nome é samuel.", client), "Meu nome é Samuel.");
+  assert.deepEqual(await correctText("Meul nome é samuel.", client), {
+    suggestion: "Meu nome é Samuel.",
+    warnings: [],
+  });
   assert.equal(sent.input, "Meul nome é samuel.");
   assert.equal(sent.store, false);
   assert.equal(sent.text.format.strict, true);
@@ -34,26 +37,36 @@ test("texto sem mudança devolve null", async () => {
 });
 
 test("preserva os espaços das pontas da seleção", () => {
-  assert.equal(validateSuggestion(" Os documento \n", "Os documentos"), " Os documentos \n");
+  assert.equal(
+    validateSuggestion(" Os documento \n", "Os documentos").suggestion,
+    " Os documentos \n"
+  );
   assert.equal(validateSuggestion("certo ", "certo"), null);
 });
 
 test("aceita correções de concordância", () => {
   const suggestion = "Os documentos foram analisados ontem.";
-  assert.equal(validateSuggestion("Os documento foi analisado ontem.", suggestion), suggestion);
+  assert.equal(
+    validateSuggestion("Os documento foi analisado ontem.", suggestion).suggestion,
+    suggestion
+  );
 });
 
-test("descarta saídas vazias, muito diferentes ou com outra estrutura", () => {
+test("saída vazia é erro", () => {
+  for (const corrected of ["", "  ", undefined]) {
+    assert.throws(() => validateSuggestion("texto", corrected), { status: 502 });
+  }
+});
+
+test("saída muito diferente ou com outra estrutura é devolvida com alerta", () => {
   const original = "A reunião fictícia foi remarcada para a próxima semana.";
   for (const corrected of [
-    "",
-    "  ",
-    undefined,
     "Claro! Posso ajudar com outra coisa?",
-    `${original} Além disso, todos os participantes devem confirmar presença com antecedência.`,
     "A reunião fictícia foi remarcada\npara a próxima semana.",
   ]) {
-    assert.throws(() => validateSuggestion(original, corrected), { status: 502 });
+    const result = validateSuggestion(original, corrected);
+    assert.equal(result.suggestion, corrected);
+    assert.ok(result.warnings.length > 0);
   }
 });
 
