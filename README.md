@@ -26,6 +26,53 @@ chave nunca chegue ao navegador. É um projeto de estudo e portfólio, **não um
 - Alerta e confirmação adicional para sugestões suspeitas.
 - Mensagens claras para seleção vazia, falhas de rede, do provedor e de configuração.
 - Execução no Word Online.
+- [Verificador de padronização](#verificador-de-padronização) do documento inteiro, sem IA.
+
+## Verificador de padronização
+
+A aba **Padronização** do painel lê os parágrafos do corpo do documento (inclusive os de tabelas) e
+lista os problemas encontrados. A análise roda no próprio painel: **não usa IA, não precisa do
+backend nem de chave e não envia o texto a lugar nenhum**.
+
+| Verificação               | Regra                                                                | Correção automática |
+| ------------------------- | -------------------------------------------------------------------- | ------------------- |
+| Espaços duplicados        | 2 ou mais espaços entre duas palavras                                | Sim, até 3 espaços  |
+| Espaço antes de pontuação | espaço antes de `, . ; : ! ?`                                        | Sim                 |
+| Sigla sem explicação      | primeira ocorrência sem “Nome por extenso (SIGLA)” antes ou no local | Não                 |
+| Termo não recomendado     | lista local de termos informais e substituições                      | Não                 |
+| Parágrafo muito longo     | mais de 120 palavras                                                 | Não                 |
+| Repetição de palavras     | a mesma palavra 3 vezes em até 30 palavras do parágrafo              | Não                 |
+
+Cada resultado mostra o tipo, o trecho, a explicação e a sugestão. **Localizar** seleciona o trecho
+no Word (ou o parágrafo inteiro, quando não dá para isolar o trecho). **Corrigir** e **Corrigir
+tudo** atuam somente nas correções da tabela acima, e o documento é verificado de novo em seguida.
+Antes de alterar, o painel confere se os parágrafos ainda são os mesmos; se algum mudou, nada é
+alterado.
+
+Os termos, as siglas ignoradas e as palavras que não contam como repetição ficam em
+`src/taskpane/standardization/terms.js`. Os limites numéricos estão em `LIMITS`, em `detectors.js`.
+
+### Como testar no Word
+
+Só o frontend é necessário (`npm run dev-server`). Cole em um documento de teste, incluindo os
+espaços repetidos:
+
+```text
+A equipe  revisou a API , pra entregar hoje.
+O sistema abre. O sistema salva. O sistema fecha.
+O Instituto Nacional do Seguro Social (INSS) respondeu .
+```
+
+| Faça                                        | Esperado                                        |
+| ------------------------------------------- | ----------------------------------------------- |
+| Abrir **Padronização** e verificar          | Lista os problemas; nada muda no documento      |
+| Clicar em **Localizar**                     | O trecho é selecionado no Word                  |
+| Clicar em **Corrigir** nos espaços          | Só aquele ponto muda e a lista é atualizada     |
+| Clicar em **Corrigir tudo**                 | Só os espaços mudam; os demais avisos continuam |
+| Editar o parágrafo e corrigir sem verificar | Operação recusada, pedindo nova verificação     |
+| Verificar um documento vazio                | Mensagem de documento vazio                     |
+
+“INSS” não deve ser apontado, pois está explicado; “API” deve.
 
 ## Arquitetura
 
@@ -49,13 +96,14 @@ Office.js          relê o trecho original e o substitui
 Documento
 ```
 
-| Camada    | Onde                   | Responsabilidade                                    |
-| --------- | ---------------------- | --------------------------------------------------- |
-| Office.js | `src/taskpane/`        | Ler, rastrear e substituir trechos do documento     |
-| Task Pane | `src/taskpane/`        | Interface: original, sugestão, alertas e botões     |
-| API       | `server/index.js`      | Validar a entrada, responder HTTP e restringir CORS |
-| LLM       | `server/llm.js`        | Chamar a OpenAI e tratar erros do provedor          |
-| Validação | `server/validation.js` | Marcar sugestões suspeitas                          |
+| Camada      | Onde                            | Responsabilidade                                    |
+| ----------- | ------------------------------- | --------------------------------------------------- |
+| Office.js   | `src/taskpane/`                 | Ler, rastrear e substituir trechos do documento     |
+| Verificador | `src/taskpane/standardization/` | Regras, ações no documento e aba Padronização       |
+| Task Pane   | `src/taskpane/`                 | Interface: original, sugestão, alertas e botões     |
+| API         | `server/index.js`               | Validar a entrada, responder HTTP e restringir CORS |
+| LLM         | `server/llm.js`                 | Chamar a OpenAI e tratar erros do provedor          |
+| Validação   | `server/validation.js`          | Marcar sugestões suspeitas                          |
 
 ## Como funciona
 
@@ -131,9 +179,11 @@ word-writing-assistant/
 │   └── *.test.js           testes do backend
 ├── src/
 │   ├── taskpane/           painel lateral (HTML, CSS e JavaScript)
+│   │   └── standardization/  verificador de padronização
 │   └── commands/           arquivo de comandos herdado do modelo inicial
 ├── test/
-│   └── taskpane.test.js    testes do painel com Word simulado
+│   ├── taskpane.test.js    testes do painel com Word simulado
+│   └── standardization.test.js  testes do verificador
 ├── .env.example            modelo de configuração, sem chave
 ├── manifest.xml            descrição do suplemento para o Word
 ├── webpack.config.js
@@ -306,6 +356,10 @@ ainda pode estar correta.
 - **Revise toda sugestão**, com ou sem alerta.
 
 ## Limitações atuais
+
+- **O verificador usa regras simples** e pode gerar falsos positivos ou deixar passar problemas. Ele
+  não analisa cabeçalhos, rodapés, notas de rodapé nem caixas de texto, e ignora siglas em
+  parágrafos escritos só em maiúsculas.
 
 - **A LLM pode errar**, mudar o estilo, "corrigir" algo certo ou responder de formas diferentes para
   o mesmo texto.
