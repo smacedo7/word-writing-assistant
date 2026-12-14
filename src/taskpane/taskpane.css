@@ -70,12 +70,12 @@ input::placeholder, textarea::placeholder { color: #5f6368; opacity: 1; }
   overflow-wrap: anywhere;
 }
 #suggestion { margin-bottom: 8px; border: 2px solid #185abd; background-color: #ffffff; resize: vertical; }
-#status { min-height: 1.5em; color: #30343a; overflow-wrap: anywhere; }
-#status[data-state] { padding: 8px 12px; border-left: 4px solid; border-radius: 4px; }
-#status[data-state="loading"] { background-color: #e8f0fc; border-color: #185abd; }
-#status[data-state="success"] { background-color: #e6f4ea; border-color: #137333; }
-#status[data-state="error"] { background-color: #fce8e6; border-color: #b3261e; color: #8c1d18; }
-#status[data-state="warning"], #warning { background-color: #fef3d7; border-color: #8a5300; }
+.status { min-height: 1.5em; color: #30343a; overflow-wrap: anywhere; }
+.status[data-state] { padding: 8px 12px; border-left: 4px solid; border-radius: 4px; }
+.status[data-state="loading"] { background-color: #e8f0fc; border-color: #185abd; }
+.status[data-state="success"] { background-color: #e6f4ea; border-color: #137333; }
+.status[data-state="error"] { background-color: #fce8e6; border-color: #b3261e; color: #8c1d18; }
+.status[data-state="warning"], #warning { background-color: #fef3d7; border-color: #8a5300; }
 #warning { margin-top: 16px; padding: 12px; border: 2px solid #8a5300; border-radius: 4px; }
 #warning p { margin: 0 0 8px; }
 #confirm-row { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 12px; font-weight: 600; }
@@ -84,3 +84,30 @@ input::placeholder, textarea::placeholder { color: #5f6368; opacity: 1; }
 .hint, footer p { font-size: 0.87rem; color: #4a4f55; }
 #result { min-width: 0; }
 footer { margin-top: 24px; border-top: 1px solid #d7dce1; }
+
+.tabs { display: flex; margin-bottom: 16px; border-bottom: 1px solid #d7dce1; }
+.tabs button {
+  flex: 1;
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background-color: #ffffff;
+  color: #4a4f55;
+}
+.tabs button:hover:not(:disabled) { background-color: #e8f0fc; }
+.tabs button[aria-selected="true"] { border-bottom-color: #185abd; color: #185abd; font-weight: 600; }
+#issues { margin: 0; padding: 0; list-style: none; }
+.issue {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #d7dce1;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+.issue h2 { margin: 0 0 8px; }
+.issue p { margin: 0 0 8px; }
+.issue .excerpt { padding: 8px; background-color: #f3f5f7; white-space: pre-wrap; }
+.issue mark { background-color: #fde293; color: #202124; }
+.issue .suggestion-text { font-weight: 600; }
+.issue button { padding: 6px 12px; }
